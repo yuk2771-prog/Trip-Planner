@@ -413,6 +413,12 @@ dialog.sheet::backdrop{background:rgba(20,16,30,.45)}
 .choice b{display:block}
 .choice small{display:block;color:var(--muted);font-size:.85rem;margin-top:2px}
 .choice .go{color:var(--muted);font-size:1.2rem}
+.ent-form .qa-cats{margin:14px 0 12px}
+.ent-form .fld{margin-bottom:10px}
+.ent-rate{margin-top:6px;border-top:1px solid var(--line);padding-top:10px}
+.ent-rate summary{cursor:pointer;color:var(--muted);font-size:.9rem;font-weight:600}
+.ent-rate .form-row{margin-top:10px}
+.ledger-rows .brow-main{gap:10px;padding:10px 2px}
 
 .qa-amount{display:flex;align-items:center;gap:6px;border-bottom:2px solid var(--line);margin-top:6px}
 .qa-amount:focus-within{border-color:var(--accent-strong)}
@@ -1289,23 +1295,62 @@ function editEntry(l) {
   const base = baseCode();
   if (l.city === '-') l.city = '';   // 예전 기록의 빈 도시 표시
   if (!l.cur) { l.cur = base; l.orig = num(l.amount); l.rate = 1; }   // 통화 기능 이전 기록
-  const origCur = l.cur, curs = currencies();
-  if (!curs.includes(l.cur)) curs.unshift(l.cur);
-  editForm({ title: L('지출 편집', 'Edit expense'), obj: l, list: trip.ledger, order: false,
-    fields: [
-      { key: 'orig', label: L('금액', 'Amount'), type: 'number' }, { key: 'date', label: L('날짜', 'Date'), type: 'date' },
-      { key: 'cur', label: L('통화', 'Currency'), type: 'chips', full: true, options: curs },
-      { key: 'rate', label: L('환율 (1 ' + base + ' = ? 이 통화)', 'Rate (1 ' + base + ' = ? this currency)'), type: 'number', hint: L('통화를 바꾸면 저장된 환율로 다시 계산', 'Changing currency recalculates with the saved rate') },
-      { key: 'fx', label: '1 ' + base + ' = ? ' + trip.meta.homeCur, type: 'number' },
-      { key: 'cat', label: L('분류', 'Category'), type: 'chips', full: true, options: CATS.map(x => ({ v: x, l: CAT_ICON[x] + ' ' + catName(x) })) },
-      { key: 'desc', label: L('내용', 'What'), full: true }, { key: 'city', label: L('도시', 'City'), list: trip.cities.map(c => c.name), full: true }
-    ],
-    after: o => {
-      if (o.cur === base) o.rate = 1;
-      else if (o.cur !== origCur || !num(o.rate)) o.rate = rateOf(o.cur) || num(o.rate);
-      if (num(o.rate)) o.amount = Math.round(num(o.orig) / num(o.rate) * 100) / 100;
-    },
-    onDelete: () => trip.ledger.splice(trip.ledger.indexOf(l), 1) });
+  const origCur = l.cur;
+  const d = { cur: l.cur, rate: num(l.rate) || rateOf(l.cur) || 1, cat: l.cat };
+  // 금액 (크게) + 통화
+  const amt = h('input', { type: 'text', inputmode: 'decimal', class: 'qa-amt', value: l.orig ?? '', placeholder: '0', 'aria-label': L('금액', 'Amount'), enterkeyhint: 'done' });
+  const curSel = h('select', { class: 'cur-sel', 'aria-label': L('통화', 'Currency') });
+  const curs = currencies(); if (!curs.includes(d.cur)) curs.unshift(d.cur);
+  curs.forEach(c => curSel.append(h('option', { value: c }, c))); curSel.value = d.cur;
+  const conv = h('div', { class: 'amt-preview', style: 'text-align:center' });
+  // 환율 (접어 둠)
+  const rateIn = h('input', { type: 'text', inputmode: 'decimal', value: d.rate });
+  const fxIn = h('input', { type: 'text', inputmode: 'decimal', value: num(l.fx) || num(trip.meta.fx) });
+  const rateLbl = h('span', {}), rateFld = h('label', { class: 'fld' }, rateLbl, rateIn);
+  const rateBox = h('details', { class: 'ent-rate' }, h('summary', {}, L('💱 환율 고치기 (이 기록만)', '💱 Edit rate (this entry only)')),
+    h('div', { class: 'form-row' }, rateFld, h('label', { class: 'fld' }, h('span', {}, '1 ' + base + ' = ? ' + trip.meta.homeCur), fxIn)));
+  const upd = () => {
+    const a = parseFloat(amt.value), r = d.cur === base ? 1 : parseFloat(rateIn.value);
+    rateLbl.textContent = '1 ' + base + ' = ? ' + d.cur;
+    rateFld.hidden = d.cur === base;
+    const t = a > 0 && r > 0 ? joinDot(d.cur !== base ? fmtExact(a / r) : '', homeOr(a / r * (parseFloat(fxIn.value) || num(trip.meta.fx)))) : '';
+    conv.textContent = t ? '≈ ' + t : (d.cur !== base && !(r > 0) ? L(d.cur + ' 환율을 아래에서 넣어 주세요', 'Add a ' + d.cur + ' rate below') : ' ');
+  };
+  [amt, rateIn, fxIn].forEach(x => x.addEventListener('input', upd));
+  curSel.addEventListener('change', () => {
+    d.cur = curSel.value;
+    rateIn.value = d.cur === origCur ? (num(l.rate) || rateOf(d.cur) || '') : (rateOf(d.cur) || '');
+    upd();
+  });
+  // 분류
+  const cats = h('div', { class: 'qa-cats', role: 'radiogroup', 'aria-label': L('분류', 'Category') });
+  const drawCats = () => { cats.innerHTML = ''; CATS.forEach(c => cats.append(h('button', { type: 'button', class: 'qa-cat' + (d.cat === c ? ' on' : ''), 'aria-pressed': d.cat === c ? 'true' : 'false', onclick: () => { d.cat = c; drawCats(); } }, h('span', { class: 'e' }, CAT_ICON[c]), catName(c)))); };
+  drawCats();
+  const desc = h('input', { type: 'text', value: l.desc || '', placeholder: L('예: 점심, 호스텔 2박', 'e.g. lunch, hostel 2 nights') });
+  const city = h('input', { type: 'text', value: l.city || '', list: 'ent-cities', placeholder: L('도시', 'City') });
+  const date = h('input', { type: 'date', value: l.date || '' });
+  const doSave = () => {
+    const a = parseFloat(amt.value);
+    if (!(a > 0)) { amt.focus(); toast(L('금액을 입력하세요', 'Enter an amount')); return; }
+    const r = d.cur === base ? 1 : parseFloat(rateIn.value);
+    if (!(r > 0)) { rateBox.open = true; rateIn.focus(); toast(L(d.cur + ' 환율을 넣어 주세요', 'Add a ' + d.cur + ' rate')); return; }
+    Object.assign(l, { orig: a, cur: d.cur, rate: r, fx: parseFloat(fxIn.value) || num(trip.meta.fx), amount: Math.round(a / r * 100) / 100,
+      cat: d.cat, desc: desc.value.trim() || catName(d.cat), city: city.value.trim(), date: date.value });
+    flashSoon(l.id); save(); closeSheet(); render(); toast(L('저장했습니다', 'Saved'));
+  };
+  [amt, desc, city].forEach(x => x.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); doSave(); } }));
+  upd();
+  openSheet(L('지출 고치기', 'Edit expense'), h('div', { class: 'ent-form' },
+    h('div', { class: 'qa-amount' }, curSel, amt), conv,
+    cats,
+    h('label', { class: 'fld' }, h('span', {}, L('내용', 'What')), desc),
+    h('div', { class: 'form-row' }, h('label', { class: 'fld' }, h('span', {}, L('도시', 'City')), city), h('label', { class: 'fld' }, h('span', {}, L('날짜', 'Date')), date)),
+    h('datalist', { id: 'ent-cities' }, trip.cities.map(c => h('option', { value: c.name }))),
+    rateBox),
+    [h('button', { type: 'button', class: 'btn danger', onclick: () => {
+      const s = snap(); trip.ledger.splice(trip.ledger.indexOf(l), 1); save(); closeSheet(); render(); undoToast(L('지출을 지웠어요', 'Expense deleted'), s);
+    } }, icon('trash'), L('삭제', 'Delete')),
+    h('span', { class: 'grow' }), btn(L('취소', 'Cancel'), closeSheet, 'ghost'), btn(L('저장', 'Save'), doSave, 'primary')]);
 }
 
 /* ============ 통화 (가계부를 현지 통화로) ============ */
@@ -1946,12 +1991,12 @@ function editTransfers() {
        줄을 누르면 고치기, 🗑로 지우기 (되돌리기 가능), 목록 끝에서 추가 --- */
 let budTab = 'stays', flashId = null;
 // 방금 추가 · 저장한 줄을 화면에서 찾아 반짝 표시
-function flashSoon(id) { if (view === 'budget') flashId = id; }
+function flashSoon(id, noScroll) { if (id && (view === 'budget' || view === 'ledger')) flashId = { id, noScroll }; }
 function flashAfterRender() {
-  const id = flashId; flashId = null;
-  if (!id) return;
-  const el = document.querySelector('[data-flash="' + CSS.escape(id) + '"]');
-  if (el) { el.classList.add('flash'); el.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
+  const f = flashId; flashId = null;
+  if (!f) return;
+  const el = document.querySelector('[data-flash="' + CSS.escape(f.id) + '"]');
+  if (el) { el.classList.add('flash'); if (!f.noScroll) el.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
 }
 function delWithUndo(list, obj, msg, extra) {
   const i = list.indexOf(obj); if (i < 0) return;
@@ -2190,7 +2235,8 @@ function viewLedger(v) {
     if (!(a > 0)) { amt.focus(); toast(L('금액을 입력하세요', 'Enter an amount')); return; }
     const r = rateOf(draft.cur);
     if (!r) { rateBox.open = true; rateIn.focus(); toast(L(draft.cur + ' 환율을 먼저 넣어 주세요', 'Add a ' + draft.cur + ' rate first')); return; }
-    addEntry({ a, cur: draft.cur, cat: draft.cat, desc: desc.value, city: city.value, date: date.value, fx: parseFloat(fxIn.value) || fx });
+    const ne = addEntry({ a, cur: draft.cur, cat: draft.cat, desc: desc.value, city: city.value, date: date.value, fx: parseFloat(fxIn.value) || fx });
+    if (ne) flashSoon(ne.id, true);
     focusAfter = 'amount'; render(); toast(fmtCur(a, draft.cur) + L(' 기록했습니다', ' saved'));
   };
   [amt, desc].forEach(x => x.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); add(); } }));
@@ -2473,7 +2519,8 @@ function quickAdd() {
     const a = parseFloat(amt.value);
     if (!(a > 0)) { amt.focus(); toast(L('금액을 입력하세요', 'Enter an amount')); return; }
     if (!rateOf(st.cur)) { toast(L(st.cur + ' 환율을 먼저 넣어 주세요', 'Add a ' + st.cur + ' rate first')); return; }
-    addEntry({ a, cur: st.cur, cat: st.cat, desc: desc.value, city: st.city, date: st.date });
+    const ne = addEntry({ a, cur: st.cur, cat: st.cat, desc: desc.value, city: st.city, date: st.date });
+    if (ne) flashSoon(ne.id);
     if (draft && draft.tripId === trip.id) { draft.cat = st.cat; draft.cur = st.cur; }
     closeSheet(); render();
     const ds = todayStr(), bud = dailyBudgetOn(ds);
@@ -2735,10 +2782,14 @@ function periodRange(k) {
 function entryRow(l) {
   const base = baseCode(), fx = num(trip.meta.fx), local = l.cur && l.cur !== base;
   const sub = joinDot(local ? fmtExact(num(l.amount)) : '', homeOr(num(l.amount) * (num(l.fx) || fx)));
-  return h('button', { type: 'button', class: 'row', onclick: () => editEntry(l) },
-    h('span', { class: 'cat-ic' }, CAT_ICON[l.cat] || '🧾'),
-    h('div', { class: 'grow' }, h('div', { class: 'row-t' }, l.desc || catName(l.cat)), h('div', { class: 'muted small' }, joinDot(catName(l.cat), l.city && l.city !== '-' ? l.city : ''))),
-    h('div', { class: 'amt' }, local ? fmtCur(num(l.orig), l.cur) : fmtExact(num(l.amount)), sub ? h('small', {}, sub) : null));
+  const title = l.desc || catName(l.cat);
+  return h('div', { class: 'brow', 'data-flash': l.id || null },
+    h('button', { type: 'button', class: 'brow-main', onclick: () => editEntry(l), 'aria-label': title + L(' 고치기', ' — edit') },
+      h('span', { class: 'cat-ic' }, CAT_ICON[l.cat] || '🧾'),
+      h('div', { class: 'grow' }, h('div', { class: 'row-t' }, title), h('div', { class: 'muted small' }, joinDot(title === catName(l.cat) ? '' : catName(l.cat), l.city && l.city !== '-' ? l.city : ''))),
+      h('div', { class: 'amt' }, local ? fmtCur(num(l.orig), l.cur) : fmtExact(num(l.amount)), sub ? h('small', {}, sub) : null),
+      h('span', { class: 'brow-edit' }, icon('edit'))),
+    delBtn(title, () => delWithUndo(trip.ledger, l, L('지출을 지웠어요', 'Expense deleted'))));
 }
 function ledgerList(v) {
   filteredLedger();   // 여행이 바뀌었으면 검색 조건 초기화
@@ -2784,13 +2835,14 @@ function ledgerList(v) {
     Object.entries(days).forEach(([d, ls]) => {
       const dt = addDays(d, 0);
       box.append(h('div', { class: 'day-head' }, h('span', {}, dt ? (lang === 'en' ? dt.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric', year: 'numeric' }) : ymd(dt) + ' ' + WDL(dt) + '요일') : d), h('span', {}, fmtBase(ls.reduce((a, l) => a + num(l.amount), 0)))),
-        h('div', { class: 'rows' }, ls.map(entryRow)));
+        h('div', { class: 'rows ledger-rows' }, ls.map(entryRow)));
     });
   }
   q.addEventListener('input', () => { ledgerF.q = q.value; draw(); });
   from.addEventListener('input', () => { ledgerF.from = from.value; drawPers(); draw(); });
   to.addEventListener('input', () => { ledgerF.to = to.value; drawPers(); draw(); });
   drawCats(); drawPers(); draw();
+  setTimeout(flashAfterRender, 30);
   v.append(h('div', { class: 'ledger-filter' }, q, perRow,
     // 날짜 직접 고르기는 접어 둠 (iPhone에서 빈 날짜 칸이 비어 보여서)
     h('details', { class: 'lf-more', open: (ledgerF.from || ledgerF.to) && !pers.some(([k]) => { const [a, b] = periodRange(k); return a === ledgerF.from && b === ledgerF.to; }) },
