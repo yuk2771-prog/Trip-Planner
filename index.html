@@ -369,6 +369,51 @@ dialog.sheet::backdrop{background:rgba(20,16,30,.45)}
 /* 어디서나 지출 기록 */
 .fab{position:fixed;right:16px;bottom:calc(92px + env(safe-area-inset-bottom));z-index:35;width:58px;height:58px;border-radius:50%;background:var(--accent-strong);color:var(--on-accent);font-size:30px;line-height:1;display:grid;place-items:center;box-shadow:0 8px 22px rgba(0,0,0,.25)}
 @media (min-width:880px){.fab{right:28px;bottom:28px}}
+/* 예산 화면: 항목 목록 (고치기 · 지우기 · 추가) */
+.bud-seg{margin:6px 0 10px}
+.bud-seg button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;padding:6px 4px;line-height:1.25}
+.bud-seg small{margin-left:0;font-variant-numeric:tabular-nums}
+.bud-seg .sw{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:5px;vertical-align:1px}
+.bud-list{padding-top:4px;padding-bottom:4px}
+.brow{display:flex;align-items:center;gap:2px;border-bottom:1px solid var(--line)}
+.brow:last-child{border-bottom:0}
+.brow-main{flex:1;min-width:0;display:flex;align-items:center;gap:10px;padding:12px 4px;text-align:left;border-radius:10px;cursor:pointer}
+.brow-main:hover{background:var(--gray-bg)}
+.brow-main .grow{min-width:0}
+.brow-main .row-t{overflow-wrap:anywhere}
+.brow-main .amt{font-weight:700;text-align:right;white-space:nowrap}
+.brow-main .amt small{display:block;font-weight:500;color:var(--muted);font-size:.8rem}
+.brow-edit{color:var(--muted);opacity:.55;flex:none}
+.brow-edit .icon{width:16px;height:16px}
+.brow-del{color:var(--muted);width:40px;height:40px}
+.brow-del:hover,.brow-del:focus-visible{color:var(--rose-text);background:var(--rose-tint)}
+.brow-del.arm{width:auto;padding:0 12px;background:var(--rose-text);color:#fff;font-weight:800;font-size:.85rem;border-radius:10px}
+.bud-group{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:14px 4px 4px;font-weight:700;border-bottom:1px solid var(--line)}
+.bud-group:first-child{padding-top:6px}
+.bud-group .muted{font-weight:600}
+.bud-gap{display:flex;align-items:center;gap:8px;width:100%;padding:10px 8px;margin:6px 0;border:1.5px dashed var(--line);border-radius:12px;color:var(--accent-strong);font-weight:700;text-align:left}
+.bud-gap:hover{background:var(--accent-soft);border-color:var(--accent)}
+.bud-gap .muted{font-weight:600}
+.bud-add{margin-top:10px}
+.sugg{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:12px}
+.sugg .chip{cursor:pointer;background:var(--accent-soft);color:var(--accent-strong);padding:6px 12px}
+.live-total{display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:12px 14px;border-radius:12px;background:var(--gray-bg);font-size:.95rem}
+.live-total b{font-size:1.15rem}
+.stepper{display:flex;gap:6px}
+.stepper button{flex:none;width:46px;border-radius:10px;background:var(--gray-bg);color:var(--text);font-size:1.3rem;font-weight:700}
+.stepper button:active{background:var(--accent-soft)}
+.stepper input{text-align:center;flex:1}
+.flash{animation:flash 1.8s ease}
+@keyframes flash{0%,45%{background:var(--accent-soft)}100%{background:transparent}}
+.fab.ext{width:auto;height:52px;padding:0 20px 0 16px;border-radius:999px;font-size:1rem;font-weight:800;display:flex;align-items:center;gap:6px}
+.fab.ext .fab-plus{font-size:1.5rem;line-height:1}
+.choice{display:flex;align-items:center;gap:14px;width:100%;padding:14px;margin-bottom:8px;border:1px solid var(--line);border-radius:14px;text-align:left;background:var(--surface)}
+.choice:hover{border-color:var(--accent);background:var(--accent-soft)}
+.choice .e{font-size:1.6rem;line-height:1;flex:none}
+.choice b{display:block}
+.choice small{display:block;color:var(--muted);font-size:.85rem;margin-top:2px}
+.choice .go{color:var(--muted);font-size:1.2rem}
+
 .qa-amount{display:flex;align-items:center;gap:6px;border-bottom:2px solid var(--line);margin-top:6px}
 .qa-amount:focus-within{border-color:var(--accent-strong)}
 .qa-amt{border:0!important;box-shadow:none!important;background:transparent;font-size:2.2rem;font-weight:800;text-align:center;padding:6px 0}
@@ -1084,6 +1129,14 @@ function control(f, d) {
     draw();
     return { wrap: h('div', { class: 'fld' + full }, h('span', {}, f.label), box) };
   }
+  if (f.type === 'stepper') {   // − 숫자 ＋ (박 수처럼 작은 정수)
+    const inp = h('input', { type: 'text', inputmode: 'numeric', value: d[f.key] ?? '', 'aria-label': f.label });
+    inp.addEventListener('input', () => { const x = parseInt(inp.value, 10); d[f.key] = inp.value.trim() === '' ? '' : isNaN(x) ? d[f.key] : x; });
+    const step = k => { inp.value = Math.max(f.min ?? 0, num(d[f.key]) + k); inp.dispatchEvent(new Event('input', { bubbles: true })); };
+    return { wrap: h('div', { class: 'fld' + full }, h('span', {}, f.label),
+      h('div', { class: 'stepper' }, h('button', { type: 'button', 'aria-label': L('하나 줄이기', 'One less'), onclick: () => step(-1) }, '−'), inp,
+        h('button', { type: 'button', 'aria-label': L('하나 늘리기', 'One more'), onclick: () => step(1) }, '＋')), f.hint ? h('small', {}, f.hint) : null), input: inp };
+  }
   let input, dl = null;
   if (f.type === 'textarea') input = h('textarea', { rows: f.rows || 4, placeholder: f.ph || '' });
   else {
@@ -1100,21 +1153,42 @@ function control(f, d) {
   return { wrap: h('label', { class: 'fld' + full }, h('span', {}, f.label), input, dl, f.hint ? h('small', {}, f.hint) : null), input };
 }
 /* 항목 하나를 편집하는 창. 저장을 눌러야 반영되고, 취소하면 그대로 */
-function editForm({ title, obj, fields, list, isNew, order = true, onDelete, deleteMsg, after, extra, tools }) {
+function editForm({ title, obj, fields, list, isNew, order = true, onDelete, deleteMsg, after, extra, tools, required, live, posLabel, posTitle, focusKey, onPos }) {
   const d = JSON.parse(JSON.stringify(obj));
   const form = h('div', { class: 'form' });
-  let first = null;
-  fields.forEach(f => { const c = control(f, d); form.append(c.wrap); if (!first && c.input) first = c.input; });
+  let first = null; const inputs = {}, touched = {};
+  fields.forEach(f => { const c = control(f, d); form.append(c.wrap); if (c.input) { inputs[f.key] = c.input; if (!first) first = c.input; c.input.addEventListener('input', e => { if (e.isTrusted) touched[f.key] = true; }); } });
+  if (live) {   // 입력하는 동안 합계 보여 주기 (예: 5박 × $50 = $250)
+    const out = h('div', { class: 'live-total full', 'aria-live': 'polite' });
+    const upd = () => { out.innerHTML = ''; out.append(...[].concat(live(d))); };
+    form.addEventListener('input', upd); form.addEventListener('click', () => setTimeout(upd)); upd();
+    form.append(out);
+  }
   let pos = null;
   const max = list ? list.length + (isNew ? 1 : 0) : 0, orig = list && !isNew ? list.indexOf(obj) : -1;
   if (list && order && max > 1) {
     pos = isNew ? max : list.indexOf(obj) + 1;
-    const inp = h('input', { type: 'text', inputmode: 'numeric', value: pos });
-    inp.addEventListener('input', () => { pos = parseInt(inp.value, 10); });
-    form.append(h('label', { class: 'fld' }, h('span', {}, L('순서 (1~' + max + '번째)', 'Order (1–' + max + ')')), inp));
+    if (posLabel) {   // 숫자 대신 "OO 다음"에서 고르기
+      const others = list.filter(x => x !== obj);
+      const sel = h('select', {});
+      sel.append(h('option', { value: 1 }, L('맨 앞 (첫 번째)', 'At the start')));
+      others.forEach((x, i) => { const n = posLabel(x) || L('(이름 없음)', '(untitled)');
+        sel.append(h('option', { value: i + 2 }, L(n + ' 다음', 'After ' + n) + (i === others.length - 1 ? L(' (맨 끝)', ' (last)') : ''))); });
+      sel.value = String(pos);
+      sel.addEventListener('change', () => { pos = parseInt(sel.value, 10); if (onPos) { onPos(pos > 1 ? others[pos - 2] : others[0], d, inputs, touched); form.dispatchEvent(new Event('input')); } });
+      form.append(h('label', { class: 'fld full' }, h('span', {}, posTitle || L('위치', 'Position')), sel));
+    } else {
+      const inp = h('input', { type: 'text', inputmode: 'numeric', value: pos });
+      inp.addEventListener('input', () => { pos = parseInt(inp.value, 10); });
+      form.append(h('label', { class: 'fld' }, h('span', {}, L('순서 (1~' + max + '번째)', 'Order (1–' + max + ')')), inp));
+    }
   }
   if (extra) form.append(extra);
   const doSave = () => {
+    if (required && !String(d[required] ?? '').trim()) {
+      if (inputs[required]) inputs[required].focus();
+      toast(L('이름을 먼저 적어 주세요', 'Enter a name first')); return;
+    }
     Object.assign(obj, d);
     if (list) {
       if (!isNew) list.splice(orig, 1);
@@ -1138,7 +1212,8 @@ function editForm({ title, obj, fields, list, isNew, order = true, onDelete, del
     btn(L('취소', 'Cancel'), closeSheet, 'ghost'),
     btn(isNew ? L('추가', 'Add') : L('저장', 'Save'), doSave, 'primary')
   ]);
-  if (isNew && first) setTimeout(() => first.focus(), 60);
+  const fi = isNew ? (focusKey && inputs[focusKey]) || first : null;
+  if (fi) setTimeout(() => fi.focus(), 60);
 }
 
 /* --- 항목별 편집 창 --- */
@@ -1146,6 +1221,7 @@ function editCity(c) {
   const m = trip.meta, isNew = !c, last = trip.cities[trip.cities.length - 1];
   const obj = c || { id: uid(), name: '', country: last ? last.country : '', nights: num(m.minNights) || 3, daily: last ? last.daily : 50, alt: '', base: '', trek: false, todos: '', hotel: '', hotelAddr: '', hotelRef: '', hotelUrl: '' };
   editForm({ title: isNew ? L('도시 추가', 'Add city') : (c.name || L('도시', 'City')) + L(' 편집', ''), obj, isNew, list: trip.cities,
+    required: 'name', posLabel: x => x.name, posTitle: L('일정에서 위치', 'Where in the trip'), after: o => flashSoon(o.id),
     fields: [
       { key: 'name', label: L('도시', 'City'), ph: L('예: Lisbon', 'e.g. Lisbon'), full: true },
       { key: 'country', label: L('국가', 'Country'), list: trip.cities.map(x => x.country).filter(Boolean) },
@@ -1168,6 +1244,7 @@ function editRoute(r, preset) {
   const isNew = !r, names = trip.cities.map(c => c.name).filter(Boolean);
   const obj = r || Object.assign({ id: uid(), from: '', to: '', mode: '버스', op: '', hours: '', cost: '' }, preset || {});
   editForm({ title: isNew ? L('이동 추가', 'Add transfer') : L('이동 편집', 'Edit transfer'), obj, isNew, list: trip.routes, order: false,
+    after: o => flashSoon(o.id), focusKey: preset && preset.from && preset.to ? 'cost' : null,
     fields: [
       { key: 'from', label: L('출발', 'From'), list: names }, { key: 'to', label: L('도착', 'To'), list: names },
       { key: 'mode', label: L('이동 수단', 'How'), type: 'chips', full: true, options: MODES.map(x => ({ v: x, l: modeText(x) })) },
@@ -1177,9 +1254,10 @@ function editRoute(r, preset) {
     ],
     onDelete: () => trip.routes.splice(trip.routes.indexOf(obj), 1) });
 }
-function editCost(c) {
-  const isNew = !c, obj = c || { id: uid(), label: '', amount: '' };
+function editCost(c, preset) {
+  const isNew = !c, obj = c || Object.assign({ id: uid(), label: '', amount: '' }, preset || {});
   editForm({ title: isNew ? L('고정비 추가', 'Add fixed cost') : L('고정비 편집', 'Edit fixed cost'), obj, isNew, list: trip.costs,
+    required: 'label', posLabel: x => x.label, after: o => flashSoon(o.id), focusKey: preset && preset.label ? 'amount' : null,
     fields: [{ key: 'label', label: L('항목', 'Item'), ph: L('예: 여행자 보험, 비자', 'e.g. insurance, visa'), full: true }, { key: 'amount', label: L('금액 (', 'Amount (') + trip.meta.baseCur + ')', type: 'number', full: true }],
     onDelete: () => trip.costs.splice(trip.costs.indexOf(obj), 1) });
 }
@@ -1199,6 +1277,7 @@ function editBooking(b) {
 function editCountry(c) {
   const isNew = !c, obj = c || { id: uid(), name: '', emergency: '', currency: '', payment: '', advisory: '' };
   editForm({ title: isNew ? L('국가 추가', 'Add country') : (c.name || L('국가', 'Country')) + L(' 정보', ' info'), obj, isNew, list: trip.countries,
+    required: 'name', posLabel: x => x.name,
     fields: [
       { key: 'name', label: L('국가', 'Country'), full: true, list: totals().countries },
       { key: 'emergency', label: L('긴급번호', 'Emergency'), ph: L('예: 911', 'e.g. 911') }, { key: 'currency', label: L('통화', 'Currency'), ph: L('예: MXN', 'e.g. MXN') },
@@ -1863,13 +1942,159 @@ function editTransfers() {
     rows, h('div', { class: 'bud-total' }, h('span', {}, L('합계', 'Total')), total)),
     [btn(L('+ 이동 추가', '+ Add transfer'), () => editRoute(), 'ghost'), h('span', { class: 'grow' }), btn(L('취소', 'Cancel'), closeSheet, 'ghost'), btn(L('저장', 'Save'), doSave, 'primary')]);
 }
+/* --- 예산 화면: 위는 요약, 아래는 항목 목록 (체류비 · 이동비 · 고정비)
+       줄을 누르면 고치기, 🗑로 지우기 (되돌리기 가능), 목록 끝에서 추가 --- */
+let budTab = 'stays', flashId = null;
+// 방금 추가 · 저장한 줄을 화면에서 찾아 반짝 표시
+function flashSoon(id) { if (view === 'budget') flashId = id; }
+function flashAfterRender() {
+  const id = flashId; flashId = null;
+  if (!id) return;
+  const el = document.querySelector('[data-flash="' + CSS.escape(id) + '"]');
+  if (el) { el.classList.add('flash'); el.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
+}
+function delWithUndo(list, obj, msg, extra) {
+  const i = list.indexOf(obj); if (i < 0) return;
+  const s = snap();
+  list.splice(i, 1); if (extra) extra();
+  save(); render(); undoToast(msg, s);
+}
+// 줄 하나: [제목 · 설명 · 금액 ✎] [🗑]
+function budRow({ id, title, sub, amt, amtSub, missing, onEdit, onDel }) {
+  return h('div', { class: 'brow', 'data-flash': id },
+    h('button', { type: 'button', class: 'brow-main', onclick: onEdit, 'aria-label': title + L(' 고치기', ' — edit') },
+      h('div', { class: 'grow' }, h('div', { class: 'row-t' }, title), sub ? h('div', { class: 'muted small' }, sub) : null),
+      h('div', { class: 'amt' }, missing ? h('span', { class: 'chip high' }, L('금액 미입력', 'No amount')) : amt, !missing && amtSub ? h('small', {}, amtSub) : null),
+      h('span', { class: 'brow-edit' }, icon('edit'))),
+    delBtn(title, onDel));
+}
+// 🗑 한 번 누르면 "삭제"로 바뀌고, 한 번 더 눌러야 지움 (잘못 눌러 연달아 지우는 것 방지)
+function delBtn(title, onDel) {
+  let timer = null;
+  const b = h('button', { type: 'button', class: 'icon-btn brow-del', 'aria-label': title + L(' 삭제', ' — delete'), title: L('삭제', 'Delete') }, icon('trash'));
+  const reset = () => { clearTimeout(timer); b.classList.remove('arm'); b.innerHTML = ''; b.append(icon('trash')); b.setAttribute('aria-label', title + L(' 삭제', ' — delete')); };
+  b.addEventListener('click', () => {
+    if (b.classList.contains('arm')) { reset(); onDel(); return; }
+    document.querySelectorAll('.brow-del.arm').forEach(x => x.dispatchEvent(new Event('disarm')));
+    b.classList.add('arm'); b.textContent = L('삭제', 'Delete'); b.setAttribute('aria-label', L('한 번 더 누르면 ', 'Tap again to delete ') + title + L(' 삭제', ''));
+    timer = setTimeout(reset, 3000);
+  });
+  b.addEventListener('disarm', reset);
+  return b;
+}
+function delCity(c) {
+  const tid = trip.id, n = c.name || L('도시', 'City');
+  delWithUndo(trip.cities, c, L(n + ' 삭제 (일정에서도 빠짐)', n + ' deleted (also from the trip)'), () => laterDelete(() => deleteCityPhotos(tid, c.id)));
+}
+// 예산 화면용 도시 창: 이름 · 나라 · 박 수 · 하루 예산만 (숙소 · 할 일은 "더 보기")
+function editCityBudget(c) {
+  const m = trip.meta, isNew = !c, last = trip.cities[trip.cities.length - 1];
+  const obj = c || { id: uid(), name: '', country: last ? last.country : '', nights: num(m.minNights) || 3, daily: last ? last.daily : 50, alt: '', base: '', trek: false, todos: '', hotel: '', hotelAddr: '', hotelRef: '', hotelUrl: '' };
+  editForm({ title: isNew ? L('도시 추가 (체류비)', 'Add a city (stay)') : (c.name || L('도시', 'City')) + L(' · 체류비', ' · stay'), obj, isNew, list: trip.cities,
+    required: 'name', posLabel: x => x.name, posTitle: L('일정에서 위치', 'Where in the trip'), after: o => flashSoon(o.id), onPos: isNew ? cityPosCountry : null,
+    fields: [
+      { key: 'name', label: L('도시 이름', 'City'), ph: L('예: Cusco', 'e.g. Cusco'), full: true },
+      { key: 'country', label: L('나라', 'Country'), list: trip.cities.map(x => x.country).filter(Boolean), full: true },
+      { key: 'nights', label: L('몇 박', 'Nights'), type: 'stepper', min: 0 },
+      { key: 'daily', label: L('하루 예산 (', 'Per day (') + m.baseCur + ')', type: 'number', hint: L('숙소 + 식비 + 현지 교통', 'Stay + food + local transport') }
+    ],
+    live: d => [h('span', {}, nightsL(num(d.nights)) + ' × ' + fmtBase(num(d.daily))), h('b', {}, '= ' + fmtBase(num(d.nights) * num(d.daily)))],
+    tools: isNew ? null : btn(L('숙소 · 할 일', 'Stay · to-dos'), () => editCity(obj), 'ghost sm'),
+    onDelete: () => { trip.cities.splice(trip.cities.indexOf(obj), 1); const tid = trip.id; laterDelete(() => deleteCityPhotos(tid, obj.id)); } });
+}
+// 새 도시를 넣을 위치를 고르면, 나라를 안 고쳤을 때는 앞 도시의 나라로 맞춤
+function cityPosCountry(prev, d, inputs, touched) {
+  if (touched.country || !prev || !inputs.country) return;
+  d.country = prev.country || ''; inputs.country.value = d.country;
+  if (num(prev.daily) && !touched.daily && inputs.daily) { d.daily = num(prev.daily); inputs.daily.value = d.daily; }
+}
+// "＋ 항목 추가" 버튼: 무엇을 추가할지 고르기
+function addChooser() {
+  const opt = (e, t, sub, fn) => h('button', { type: 'button', class: 'choice', onclick: fn },
+    h('span', { class: 'e', 'aria-hidden': 'true' }, e), h('span', { class: 'grow' }, h('b', {}, t), h('small', {}, sub)), h('span', { class: 'go', 'aria-hidden': 'true' }, '›'));
+  openSheet(L('무엇을 추가할까요?', 'What do you want to add?'), h('div', {},
+    opt('🛏', L('도시 · 체류비', 'City · stay'), L('몇 박 머물고 하루에 얼마 쓸지', 'Nights and a daily budget'), () => { budTab = 'stays'; editCityBudget(); }),
+    opt('🚌', L('이동비', 'Transfer'), L('도시 사이 버스 · 비행기 · 배', 'Bus, flight or boat between cities'), () => { budTab = 'moves'; editRoute(); }),
+    opt('🧾', L('고정비', 'Fixed cost'), L('항공권 · 보험 · 비자처럼 한 번 내는 돈', 'One-off costs like flights, insurance, visas'), () => { budTab = 'fixed'; editCost(); }),
+    h('p', { class: 'hint', style: 'margin:14px 0 6px' }, L('여행 중에 쓴 돈은 가계부에 적어요.', 'Money spent on the trip goes in Spending.')),
+    opt('💸', L('쓴 돈 기록 (가계부)', 'Log spending'), L('오늘 쓴 돈 적기', 'Write down what you just spent'), quickAdd)));
+}
+const COST_SUGGEST = [
+  ['✈️ 국제선 항공권', '✈️ Flights', ['항공', '비행', '국제선', 'flight', 'air']],
+  ['🛡 여행자 보험', '🛡 Insurance', ['보험', 'insur']],
+  ['🛂 비자 · 입국비', '🛂 Visas', ['비자', '입국', 'visa']],
+  ['🥾 투어 · 트레킹', '🥾 Tours', ['투어', '트레킹', 'tour', 'trek']],
+  ['📶 유심 · eSIM', '📶 SIM · eSIM', ['유심', 'sim']],
+  ['💉 예방접종', '💉 Vaccines', ['접종', '백신', 'vaccin']]];
+function costSuggestions() {
+  const have = trip.costs.map(c => foldText(c.label || ''));
+  return COST_SUGGEST.filter(x => !x[2].some(k => have.some(t => t.includes(foldText(k)))));
+}
+
+function budStays(v) {
+  const card = h('div', { class: 'card bud-list' }), fx = num(trip.meta.fx);
+  if (!trip.cities.length) card.append(emptyState(L('아직 도시가 없어요', 'No cities yet'), L('아래 "도시 추가"로 머물 도시와 박 수, 하루 예산을 넣으세요.', 'Use "Add a city" below to enter nights and a daily budget.')));
+  // 일정 순서대로 나라별로 묶기 (같은 나라를 다시 가면 따로)
+  const groups = [];
+  trip.cities.forEach(c => {
+    const k = (c.country || '').trim() || noCountry();
+    if (!groups.length || groups[groups.length - 1].k !== k) groups.push({ k, cities: [] });
+    groups[groups.length - 1].cities.push(c);
+  });
+  groups.forEach(g => {
+    const n = g.cities.reduce((a, c) => a + num(c.nights), 0), sum = g.cities.reduce((a, c) => a + num(c.nights) * num(c.daily), 0);
+    card.append(h('div', { class: 'bud-group' },
+      h('span', {}, flagOf(g.k) + ' ' + g.k + ' ', h('span', { class: 'muted small' }, nightsL(n) + ' · ' + fmtBase(sum))),
+      g.cities.length > 1 ? h('button', { type: 'button', class: 'link small', onclick: () => editStays(g.k) }, L('한 번에 고치기', 'Edit together')) : null));
+    g.cities.forEach(c => {
+      const tot = num(c.nights) * num(c.daily);
+      card.append(budRow({ id: c.id, title: c.name || L('(이름 없음)', '(untitled)'),
+        sub: nightsL(num(c.nights)) + ' × ' + fmtBase(num(c.daily)) + L(' (하루)', '/day'),
+        amt: fmtBase(tot), amtSub: homeOr(tot * fx), onEdit: () => editCityBudget(c), onDel: () => delCity(c) }));
+    });
+  });
+  v.append(card, h('button', { type: 'button', class: 'add-btn bud-add', onclick: () => editCityBudget() }, icon('plus'), L('도시 추가', 'Add a city')),
+    h('p', { class: 'hint', style: 'margin-top:10px' }, L('도시를 지우면 일정에서도 빠져요. 실수로 지웠으면 아래에 잠깐 뜨는 "되돌리기"를 누르세요.', 'Deleting a city removes it from the trip too. Tap "Undo" right after if it was a mistake.')));
+}
+function budMoves(v) {
+  const card = h('div', { class: 'card bud-list' }), fx = num(trip.meta.fx);
+  const { between, loose } = linkRoutes();
+  const row = r => budRow({ id: r.id, title: (r.from || '?') + ' → ' + (r.to || '?'),
+    sub: joinDot(modeText(r.mode), num(r.hours) ? hoursL(num(r.hours)) : ''),
+    amt: fmtBase(num(r.cost)), amtSub: homeOr(num(r.cost) * fx), missing: !num(r.cost),
+    onEdit: () => editRoute(r), onDel: () => delWithUndo(trip.routes, r, L('이동을 지웠어요', 'Transfer deleted')) });
+  between.forEach((r, i) => {
+    if (r) { card.append(row(r)); return; }
+    const A = trip.cities[i], B = trip.cities[i + 1];
+    card.append(h('button', { type: 'button', class: 'bud-gap', onclick: () => editRoute(null, { from: A.name, to: B.name }) },
+      icon('plus'), h('span', { class: 'grow' }, (A.name || '?') + ' → ' + (B.name || '?')), h('span', { class: 'muted small' }, L('이동 넣기', 'Add'))));
+  });
+  if (loose.length) {
+    if (between.length) card.append(h('div', { class: 'bud-group' }, h('span', {}, L('그 밖의 이동', 'Other transfers'))));
+    loose.forEach(r => card.append(row(r)));
+  }
+  if (!between.length && !loose.length) card.append(emptyState(L('이동이 없어요', 'No transfers'), L('도시가 두 곳 이상이면 도시 사이 이동이 여기에 보여요.', 'With two or more cities, the legs between them show up here.')));
+  v.append(h('p', { class: 'hint' }, L('일정 순서대로 보여요. 점선 칸은 아직 이동을 안 넣은 구간이에요.', 'In trip order. Dashed rows are legs with no transfer yet.')),
+    card, h('button', { type: 'button', class: 'add-btn bud-add', onclick: () => editRoute() }, icon('plus'), L('이동 추가', 'Add a transfer')));
+}
+function budFixed(v) {
+  const card = h('div', { class: 'card bud-list' }), fx = num(trip.meta.fx);
+  if (!trip.costs.length) card.append(emptyState(L('고정비가 없어요', 'No fixed costs'), L('항공권 · 보험 · 비자처럼 도시나 이동에 안 들어가는 비용을 넣어요.', 'Costs that are not a city or a transfer: flights, insurance, visas.')));
+  trip.costs.forEach(c => card.append(budRow({ id: c.id, title: c.label || L('(이름 없음)', '(untitled)'),
+    amt: fmtBase(num(c.amount)), amtSub: homeOr(num(c.amount) * fx), missing: !num(c.amount),
+    onEdit: () => editCost(c), onDel: () => delWithUndo(trip.costs, c, L('고정비를 지웠어요', 'Fixed cost deleted')) })));
+  const sugg = costSuggestions();
+  v.append(card, h('button', { type: 'button', class: 'add-btn bud-add', onclick: () => editCost() }, icon('plus'), L('고정비 추가', 'Add a fixed cost')),
+    sugg.length ? h('div', { class: 'sugg' }, h('span', { class: 'muted small' }, L('빠르게 추가:', 'Quick add:')),
+      sugg.map(x => h('button', { type: 'button', class: 'chip', onclick: () => editCost(null, { label: L(x[0], x[1]).replace(/^\S+\s/, '') }) }, '＋ ' + L(x[0], x[1])))) : null);
+}
+
 function viewBudget(v) {
   const m = trip.meta, t = totals(), fx = num(m.fx), cap = budgetCap();
-  const parts = [[L('체류비', 'Stays'), t.ground, 'peri', () => { const el = document.getElementById('bud-stays'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }],
-    [L('이동비', 'Transfers'), t.transport, 'mauve', editTransfers],
-    [L('기타 고정비', 'Fixed costs'), t.fixed, 'rose', () => { const el = document.getElementById('bud-fixed'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }]];
+  const tabs = [['stays', L('체류비', 'Stays'), t.ground, 'peri'], ['moves', L('이동비', 'Transfers'), t.transport, 'mauve'], ['fixed', L('고정비', 'Fixed'), t.fixed, 'rose']];
   const pct = x => t.grand ? Math.round(x / t.grand * 100) : 0;
   const diff = t.grand - cap;
+  const toTab = k => { budTab = k; render(); const el = document.getElementById('bud-edit'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
   v.append(h('section', { class: 'hero' },
     h('div', { class: 'lbl' }, cap ? L('계획한 비용', 'Planned cost') : L('총 예산 (계획 합계)', 'Total budget (planned)')),
     h('div', { class: 'big' }, fmtBase(t.grand)),
@@ -1878,47 +2103,21 @@ function viewBudget(v) {
       cap ? [h('span', {}, L('목표 예산 ', 'Target '), h('b', {}, fmtBase(cap))), ' ',
         h('span', { class: 'chip ' + (diff > 0 ? 'high' : 'low') }, diff > 0 ? L(fmtBase(diff) + ' 초과', fmtBase(diff) + ' over') : L(fmtBase(-diff) + ' 여유', fmtBase(-diff) + ' to spare'))] : null,
       h('button', { type: 'button', class: 'btn sm ghost', onclick: editCap }, icon('edit'), cap ? L('목표 바꾸기', 'Change target') : L('목표 예산 정하기', 'Set a target budget'))),
-    h('div', { class: 'stack' }, parts.map(p => t.grand ? h('i', { style: 'width:' + (p[1] / t.grand * 100) + '%;background:var(--' + p[2] + ')' }) : null)),
-    h('div', { class: 'legend' }, parts.map(p => h('button', { type: 'button', class: 'lg-btn', onclick: p[3] },
-      h('div', { class: 'lg-l' }, h('span', { class: 'sw', style: 'background:var(--' + p[2] + ')' }), p[0]),
-      h('div', { class: 'lg-v' }, fmtBase(p[1])), h('div', { class: 'lg-p' }, pct(p[1]) + '% ', h('span', { class: 'lg-edit' }, L('고치기 ›', 'Edit ›'))))))));
+    h('div', { class: 'stack' }, tabs.map(p => t.grand ? h('i', { style: 'width:' + (p[2] / t.grand * 100) + '%;background:var(--' + p[3] + ')' }) : null)),
+    h('div', { class: 'legend' }, tabs.map(p => h('button', { type: 'button', class: 'lg-btn', onclick: () => toTab(p[0]) },
+      h('div', { class: 'lg-l' }, h('span', { class: 'sw', style: 'background:var(--' + p[3] + ')' }), p[1]),
+      h('div', { class: 'lg-v' }, fmtBase(p[2])), h('div', { class: 'lg-p' }, pct(p[2]) + '% ', h('span', { class: 'lg-edit' }, L('보기 ›', 'View ›'))))))));
+
+  // 항목 목록
+  v.append(h('div', { class: 'page-title', id: 'bud-edit' }, h('h2', {}, L('예산 항목', 'Budget items')), h('span', { class: 'muted small' }, L('줄을 누르면 고치기', 'Tap a row to edit'))),
+    h('div', { class: 'seg bud-seg', role: 'tablist' }, tabs.map(([k, l, x, col]) => h('button', { type: 'button', role: 'tab', 'aria-selected': budTab === k ? 'true' : 'false', class: budTab === k ? 'on' : '', onclick: () => { budTab = k; render(); } },
+      h('span', {}, h('span', { class: 'sw', style: 'background:var(--' + col + ')' }), l), h('small', {}, fmtBase(x))))));
+  if (budTab === 'moves') budMoves(v); else if (budTab === 'fixed') budFixed(v); else budStays(v);
 
   if (trip.ledger.length) compareSection(v);
-
-  // 국가별 체류비 (누르면 그 나라 도시들의 박 수 · 하루 예산 편집)
-  const byC = {};
-  trip.cities.forEach(c => {
-    const k = (c.country || '').trim() || noCountry();
-    byC[k] = byC[k] || { nights: 0, sum: 0, cities: 0 };
-    byC[k].nights += num(c.nights); byC[k].sum += num(c.nights) * num(c.daily); byC[k].cities++;
-  });
-  const maxSum = Math.max(1, ...Object.values(byC).map(x => x.sum));
-  v.append(h('div', { class: 'page-title', id: 'bud-stays' }, h('h2', {}, L('나라별 체류비', 'Stays by country')), h('span', { class: 'muted small' }, fmtBase(t.ground))),
-    h('p', { class: 'hint' }, L('나라를 누르면 도시별 박 수와 하루 예산을 고칠 수 있어요.', 'Tap a country to edit nights and daily budget for its cities.')),
-    h('div', { class: 'card' }, Object.keys(byC).length ? Object.entries(byC).map(([k, x]) => h('button', { type: 'button', class: 'bar-row', onclick: () => editStays(k), 'aria-label': k + L(' 체류비 편집', ' — edit stays') },
-      h('div', {}, h('div', { class: 'row-t' }, flagOf(k) + ' ' + k), h('div', { class: 'muted small' }, L(x.cities + '곳 · ', x.cities + ' cities · ') + nightsL(x.nights) + L(' · 하루 ', ' · ') + (x.nights ? fmtBase(x.sum / x.nights) : '-') + L('', '/day'))),
-      h('div', { class: 'amt', style: 'text-align:right' }, h('div', { class: 'row-t' }, fmtBase(x.sum) + ' ›'), homeOr(x.sum * fx) ? h('div', { class: 'muted small' }, homeOr(x.sum * fx)) : null),
-      h('div', { class: 'progress' }, h('i', { style: 'width:' + (x.sum / maxSum * 100) + '%' }))))
-      : emptyState(L('도시가 없어요', 'No cities'), L('일정에 도시를 추가하면 나라별로 계산됩니다.', 'Add cities to see costs by country.'))));
-
-  // 이동비
-  const nFlights = trip.routes.filter(r => r.mode === '항공').length;
-  v.append(h('div', { class: 'page-title' }, h('h2', {}, L('이동비', 'Transfers')), h('span', { class: 'muted small' }, fmtBase(t.transport))),
-    h('button', { type: 'button', class: 'card bud-card', onclick: editTransfers },
-      h('div', { class: 'grow' }, h('div', { class: 'row-t' }, L('이동 ' + trip.routes.length + '건 · 항공 ' + nFlights + '회', trip.routes.length + ' transfers · ' + nFlights + ' flights')),
-        h('div', { class: 'muted small' }, L('눌러서 이동별 비용 고치기', 'Tap to edit each transfer\'s cost'))),
-      h('b', {}, fmtBase(t.transport) + ' ›')));
-
-  // 고정비
-  v.append(h('div', { class: 'page-title', id: 'bud-fixed' }, h('h2', {}, L('기타 고정비', 'Fixed costs')), h('button', { type: 'button', class: 'btn sm', onclick: () => editCost() }, icon('plus'), L('항목', 'Item'))),
-    h('div', { class: 'card' }, h('p', { class: 'hint' }, L('국제선, 투어, 보험, 비자처럼 도시·이동에 들어가지 않는 비용. 누르면 고칠 수 있어요.', 'Things like flights, tours, insurance and visas. Tap to edit.')),
-      trip.costs.length ? h('div', { class: 'rows' }, trip.costs.map(c => h('button', { type: 'button', class: 'row', onclick: () => editCost(c) },
-        h('div', { class: 'grow row-t' }, c.label || L('(이름 없음)', '(untitled)')),
-        num(c.amount) ? h('div', { class: 'amt' }, fmtBase(num(c.amount)), homeOr(num(c.amount) * fx) ? h('small', {}, homeOr(num(c.amount) * fx)) : null) : h('span', { class: 'chip high' }, L('금액 미입력', 'No amount')))))
-        : emptyState(L('고정비가 없어요', 'No fixed costs'), L('오른쪽 위 + 항목으로 추가하세요.', 'Add one with + Item above.'))));
-
-  v.append(h('p', { class: 'hint' }, L('환율 1 ', 'Rate 1 ') + m.baseCur + ' = ' + fx.toLocaleString('en-US') + ' ' + m.homeCur + (m.fxUpdated ? ' (' + m.fxUpdated + ')' : L(' (직접 입력)', ' (manual)')) + ' · ',
+  v.append(h('p', { class: 'hint', style: 'margin-top:18px' }, L('환율 1 ', 'Rate 1 ') + m.baseCur + ' = ' + fx.toLocaleString('en-US') + ' ' + m.homeCur + (m.fxUpdated ? ' (' + m.fxUpdated + ')' : L(' (직접 입력)', ' (manual)')) + ' · ',
     h('a', { href: '#', onclick: e => { e.preventDefault(); go('settings'); } }, L('설정에서 바꾸기', 'Change in Settings'))));
+  setTimeout(flashAfterRender, 30);
 }
 
 /* --- 가계부 --- */
@@ -2291,9 +2490,14 @@ function quickAdd() {
 }
 function renderFab() {
   let f = document.getElementById('fab');
-  if (!f) { f = h('button', { type: 'button', id: 'fab', class: 'fab', onclick: quickAdd }, '＋'); document.body.append(f); }
-  f.setAttribute('aria-label', L('지출 기록', 'Log spending'));
-  f.title = L('지출 기록', 'Log spending');
+  if (!f) { f = h('button', { type: 'button', id: 'fab', class: 'fab', onclick: () => view === 'budget' ? addChooser() : quickAdd() }); document.body.append(f); }
+  // 글자 붙은 버튼. 가계부 화면은 입력칸이 바로 있어서 예전처럼 동그란 ＋만
+  const bud = view === 'budget', ext = view !== 'ledger', txt = bud ? L('항목 추가', 'Add') : L('지출 기록', 'Log spend');
+  f.classList.toggle('ext', ext);
+  f.innerHTML = ''; f.append(h('span', { class: 'fab-plus', 'aria-hidden': 'true' }, '＋'));
+  if (ext) f.append(h('span', {}, txt));
+  f.setAttribute('aria-label', bud ? L('예산 항목 추가', 'Add a budget item') : L('지출 기록', 'Log spending'));
+  f.title = f.getAttribute('aria-label');
 }
 
 /* ============ 지우기 되돌리기 ============ */
