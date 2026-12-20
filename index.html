@@ -373,6 +373,9 @@ dialog.sheet::backdrop{background:rgba(20,16,30,.45)}
 .bud-seg{margin:6px 0 10px}
 .bud-seg button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;padding:6px 4px;line-height:1.25}
 .bud-seg small{margin-left:0;font-variant-numeric:tabular-nums}
+.bud-seg .seg-home{font-weight:500;opacity:.7;font-size:.72rem}
+.bud-group .link{white-space:nowrap}
+.legend .lg-h{font-size:.75rem;color:var(--muted);font-weight:600}
 .bud-seg .sw{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:5px;vertical-align:1px}
 .bud-list{padding-top:4px;padding-bottom:4px}
 .brow{display:flex;align-items:center;gap:2px;border-bottom:1px solid var(--line)}
@@ -1251,6 +1254,7 @@ function editRoute(r, preset) {
   const obj = r || Object.assign({ id: uid(), from: '', to: '', mode: '버스', op: '', hours: '', cost: '' }, preset || {});
   editForm({ title: isNew ? L('이동 추가', 'Add transfer') : L('이동 편집', 'Edit transfer'), obj, isNew, list: trip.routes, order: false,
     after: o => flashSoon(o.id), focusKey: preset && preset.from && preset.to ? 'cost' : null,
+    live: sameCur() ? null : d => [h('span', {}, L('원화로', 'In ' + trip.meta.homeCur)), h('b', {}, num(d.cost) ? homeOf(num(d.cost)) : '-')],
     fields: [
       { key: 'from', label: L('출발', 'From'), list: names }, { key: 'to', label: L('도착', 'To'), list: names },
       { key: 'mode', label: L('이동 수단', 'How'), type: 'chips', full: true, options: MODES.map(x => ({ v: x, l: modeText(x) })) },
@@ -1264,6 +1268,7 @@ function editCost(c, preset) {
   const isNew = !c, obj = c || Object.assign({ id: uid(), label: '', amount: '' }, preset || {});
   editForm({ title: isNew ? L('고정비 추가', 'Add fixed cost') : L('고정비 편집', 'Edit fixed cost'), obj, isNew, list: trip.costs,
     required: 'label', posLabel: x => x.label, after: o => flashSoon(o.id), focusKey: preset && preset.label ? 'amount' : null,
+    live: sameCur() ? null : d => [h('span', {}, L('원화로', 'In ' + trip.meta.homeCur)), h('b', {}, num(d.amount) ? homeOf(num(d.amount)) : '-')],
     fields: [{ key: 'label', label: L('항목', 'Item'), ph: L('예: 여행자 보험, 비자', 'e.g. insurance, visa'), full: true }, { key: 'amount', label: L('금액 (', 'Amount (') + trip.meta.baseCur + ')', type: 'number', full: true }],
     onDelete: () => trip.costs.splice(trip.costs.indexOf(obj), 1) });
 }
@@ -1933,7 +1938,7 @@ function legEl(r, A, B) {
 const budgetCap = () => num(trip.meta.budgetCap);
 const budgetBase = t => budgetCap() || t.grand;
 function editCap() {
-  editForm({ title: L('목표 예산', 'Target budget'), obj: trip.meta, fields: [
+  editForm({ title: L('목표 예산', 'Target budget'), obj: trip.meta, live: sameCur() ? null : d => [h('span', {}, L('원화로', 'In ' + trip.meta.homeCur)), h('b', {}, num(d.budgetCap) ? homeOf(num(d.budgetCap)) : '-')], fields: [
     { key: 'budgetCap', label: L('목표 예산 (', 'Target budget (') + trip.meta.baseCur + ')', type: 'number', full: true,
       hint: L('쓸 수 있는 돈의 한도. 계획 합계와 비교하고, 가계부의 "남은 예산"도 이 금액 기준이 됩니다. 비워 두면 계획 합계를 씁니다.',
         'How much you can spend. Compared with the planned total, and Spending\'s "left" uses it. Leave empty to use the planned total.') }] });
@@ -1990,6 +1995,16 @@ function editTransfers() {
 /* --- 예산 화면: 위는 요약, 아래는 항목 목록 (체류비 · 이동비 · 고정비)
        줄을 누르면 고치기, 🗑로 지우기 (되돌리기 가능), 목록 끝에서 추가 --- */
 let budTab = 'stays', flashId = null;
+// 원화 병기. 기준 통화와 내 통화가 같으면 하나만
+const homeOf = v => homeOr(num(v) * num(trip.meta.fx));
+const withHome = v => { const k = homeOf(v); return fmtBase(v) + (k ? ' (' + k.replace(/ /g, ' ') + ')' : ''); };
+// 좁은 곳용: ₩ 1,073만
+const homeShort = v => {
+  if (sameCur()) return '';
+  const x = num(v) * num(trip.meta.fx);
+  if (trip.meta.homeCur === 'KRW' && lang !== 'en' && Math.abs(x) >= 1e4) return '₩ ' + Math.round(x / 1e4).toLocaleString('en-US') + '만';
+  return fmtHome(x);
+};
 // 방금 추가 · 저장한 줄을 화면에서 찾아 반짝 표시
 function flashSoon(id, noScroll) { if (id && (view === 'budget' || view === 'ledger')) flashId = { id, noScroll }; }
 function flashAfterRender() {
@@ -2043,7 +2058,7 @@ function editCityBudget(c) {
       { key: 'nights', label: L('몇 박', 'Nights'), type: 'stepper', min: 0 },
       { key: 'daily', label: L('하루 예산 (', 'Per day (') + m.baseCur + ')', type: 'number', hint: L('숙소 + 식비 + 현지 교통', 'Stay + food + local transport') }
     ],
-    live: d => [h('span', {}, nightsL(num(d.nights)) + ' × ' + fmtBase(num(d.daily))), h('b', {}, '= ' + fmtBase(num(d.nights) * num(d.daily)))],
+    live: d => [h('span', {}, nightsL(num(d.nights)) + ' × ' + withHome(num(d.daily))), h('span', { style: 'text-align:right' }, h('b', {}, '= ' + fmtBase(num(d.nights) * num(d.daily))), homeOf(num(d.nights) * num(d.daily)) ? h('small', { style: 'display:block' }, homeOf(num(d.nights) * num(d.daily))) : null)],
     tools: isNew ? null : btn(L('숙소 · 할 일', 'Stay · to-dos'), () => editCity(obj), 'ghost sm'),
     onDelete: () => { trip.cities.splice(trip.cities.indexOf(obj), 1); const tid = trip.id; laterDelete(() => deleteCityPhotos(tid, obj.id)); } });
 }
@@ -2089,12 +2104,12 @@ function budStays(v) {
   groups.forEach(g => {
     const n = g.cities.reduce((a, c) => a + num(c.nights), 0), sum = g.cities.reduce((a, c) => a + num(c.nights) * num(c.daily), 0);
     card.append(h('div', { class: 'bud-group' },
-      h('span', {}, flagOf(g.k) + ' ' + g.k + ' ', h('span', { class: 'muted small' }, nightsL(n) + ' · ' + fmtBase(sum))),
+      h('span', {}, flagOf(g.k) + ' ' + g.k + ' ', h('span', { class: 'muted small' }, joinDot(nightsL(n), fmtBase(sum), homeShort(sum).replace(/ /g, '\u00a0')))),
       g.cities.length > 1 ? h('button', { type: 'button', class: 'link small', onclick: () => editStays(g.k) }, L('한 번에 고치기', 'Edit together')) : null));
     g.cities.forEach(c => {
       const tot = num(c.nights) * num(c.daily);
       card.append(budRow({ id: c.id, title: c.name || L('(이름 없음)', '(untitled)'),
-        sub: nightsL(num(c.nights)) + ' × ' + fmtBase(num(c.daily)) + L(' (하루)', '/day'),
+        sub: [nightsL(num(c.nights)) + ' × ' + L('하루 ', '') + fmtBase(num(c.daily)) + L('', '/day'), ...(homeOf(num(c.daily)) ? [h('br'), L('하루 ', '') + homeOf(num(c.daily)) + L('', '/day')] : [])],
         amt: fmtBase(tot), amtSub: homeOr(tot * fx), onEdit: () => editCityBudget(c), onDel: () => delCity(c) }));
     });
   });
@@ -2143,20 +2158,20 @@ function viewBudget(v) {
   v.append(h('section', { class: 'hero' },
     h('div', { class: 'lbl' }, cap ? L('계획한 비용', 'Planned cost') : L('총 예산 (계획 합계)', 'Total budget (planned)')),
     h('div', { class: 'big' }, fmtBase(t.grand)),
-    h('div', { class: 'muted' }, joinDot(homeOr(t.grand * fx), L('하루 평균 ', 'per day ') + (t.nights ? fmtBase(t.grand / t.nights) : '-'))),
+    h('div', { class: 'muted' }, joinDot(homeOr(t.grand * fx), L('하루 평균 ', 'per day ') + (t.nights ? withHome(t.grand / t.nights) : '-'))),
     h('div', { class: 'cap-line' },
-      cap ? [h('span', {}, L('목표 예산 ', 'Target '), h('b', {}, fmtBase(cap))), ' ',
+      cap ? [h('span', {}, L('목표 예산 ', 'Target '), h('b', {}, withHome(cap))), ' ',
         h('span', { class: 'chip ' + (diff > 0 ? 'high' : 'low') }, diff > 0 ? L(fmtBase(diff) + ' 초과', fmtBase(diff) + ' over') : L(fmtBase(-diff) + ' 여유', fmtBase(-diff) + ' to spare'))] : null,
       h('button', { type: 'button', class: 'btn sm ghost', onclick: editCap }, icon('edit'), cap ? L('목표 바꾸기', 'Change target') : L('목표 예산 정하기', 'Set a target budget'))),
     h('div', { class: 'stack' }, tabs.map(p => t.grand ? h('i', { style: 'width:' + (p[2] / t.grand * 100) + '%;background:var(--' + p[3] + ')' }) : null)),
     h('div', { class: 'legend' }, tabs.map(p => h('button', { type: 'button', class: 'lg-btn', onclick: () => toTab(p[0]) },
       h('div', { class: 'lg-l' }, h('span', { class: 'sw', style: 'background:var(--' + p[3] + ')' }), p[1]),
-      h('div', { class: 'lg-v' }, fmtBase(p[2])), h('div', { class: 'lg-p' }, pct(p[2]) + '% ', h('span', { class: 'lg-edit' }, L('보기 ›', 'View ›'))))))));
+      h('div', { class: 'lg-v' }, fmtBase(p[2])), homeShort(p[2]) ? h('div', { class: 'lg-h' }, homeShort(p[2])) : null, h('div', { class: 'lg-p' }, pct(p[2]) + '% ', h('span', { class: 'lg-edit' }, L('보기 ›', 'View ›'))))))));
 
   // 항목 목록
   v.append(h('div', { class: 'page-title', id: 'bud-edit' }, h('h2', {}, L('예산 항목', 'Budget items')), h('span', { class: 'muted small' }, L('줄을 누르면 고치기', 'Tap a row to edit'))),
     h('div', { class: 'seg bud-seg', role: 'tablist' }, tabs.map(([k, l, x, col]) => h('button', { type: 'button', role: 'tab', 'aria-selected': budTab === k ? 'true' : 'false', class: budTab === k ? 'on' : '', onclick: () => { budTab = k; render(); } },
-      h('span', {}, h('span', { class: 'sw', style: 'background:var(--' + col + ')' }), l), h('small', {}, fmtBase(x))))));
+      h('span', {}, h('span', { class: 'sw', style: 'background:var(--' + col + ')' }), l), h('small', {}, fmtBase(x)), homeShort(x) ? h('small', { class: 'seg-home' }, homeShort(x)) : null))));
   if (budTab === 'moves') budMoves(v); else if (budTab === 'fixed') budFixed(v); else budStays(v);
 
   if (trip.ledger.length) compareSection(v);
