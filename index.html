@@ -375,6 +375,9 @@ dialog.sheet::backdrop{background:rgba(20,16,30,.45)}
 .bud-seg small{margin-left:0;font-variant-numeric:tabular-nums}
 .bud-seg .seg-home{font-weight:500;opacity:.7;font-size:.72rem}
 .bud-group .link{white-space:nowrap}
+.tb-h{display:block;font-size:.78rem;color:var(--muted);font-weight:600;text-align:right}
+.wk-h{font-size:.62rem;color:var(--muted);text-align:center;white-space:nowrap;letter-spacing:-.02em}
+.dh-home{font-weight:500;opacity:.75}
 .legend .lg-h{font-size:.75rem;color:var(--muted);font-weight:600}
 .bud-seg .sw{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:5px;vertical-align:1px}
 .bud-list{padding-top:4px;padding-bottom:4px}
@@ -1999,6 +2002,9 @@ let budTab = 'stays', flashId = null;
 const homeOf = v => homeOr(num(v) * num(trip.meta.fx));
 const withHome = v => { const k = homeOf(v); return fmtBase(v) + (k ? ' (' + k.replace(/ /g, ' ') + ')' : ''); };
 // 좁은 곳용: ₩ 1,073만
+// 기록 여러 건의 원화 합계 (기록마다 그때 환율로)
+const homeSum = list => sameCur() ? '' : fmtHome(list.reduce((a, l) => a + num(l.amount) * (num(l.fx) || num(trip.meta.fx)), 0));
+const nb = t => String(t || '').replace(/ /g, '\u00a0');
 const homeShort = v => {
   if (sameCur()) return '';
   const x = num(v) * num(trip.meta.fx);
@@ -2196,10 +2202,10 @@ function viewLedger(v) {
   v.append(h('section', { class: 'hero' },
     h('div', { class: 'lbl' }, L('지금까지 쓴 돈', 'Spent so far')),
     h('div', { class: 'big' }, fmtBase(t.spent)),
-    h('div', { class: 'muted' }, joinDot(homeOr(t.spentHome), L('예산 ' + fmtBase(bud) + '의 ' + Math.round(pct) + '%', Math.round(pct) + '% of ' + fmtBase(bud)))),
+    h('div', { class: 'muted' }, joinDot(homeOr(t.spentHome), L('예산 ' + fmtBase(bud) + (homeShort(bud) ? ' (' + nb(homeShort(bud)) + ')' : '') + '의 ' + Math.round(pct) + '%', Math.round(pct) + '% of ' + fmtBase(bud) + (homeShort(bud) ? ' (' + nb(homeShort(bud)) + ')' : '')))),
     h('div', { class: 'progress', style: 'margin:14px 0 10px;height:10px' }, h('i', { style: 'width:' + pct + '%' })),
     h('div', { class: 'small' }, L('남은 예산 ', 'Left '), h('b', {}, fmtBase(bud - t.spent)), sameCur() ? null : h('span', { class: 'muted' }, ' · ' + fmtHome(bud * fx - t.spentHome))),
-    p && !p.before ? h('div', { class: 'pace' }, (p.ended ? L('여행 끝 · ', 'Trip over · ') : L('여행 ' + p.day + '일째 · ', 'Day ' + p.day + ' · ')) + L('계획 ', 'Plan '), h('b', {}, fmtBase(p.plan)), L(' / 실제 ', ' / Actual '), h('b', {}, fmtBase(p.actual)), ' ', diffChip(p.actual, p.plan)) : null,
+    p && !p.before ? h('div', { class: 'pace' }, (p.ended ? L('여행 끝 · ', 'Trip over · ') : L('여행 ' + p.day + '일째 · ', 'Day ' + p.day + ' · ')) + L('계획 ', 'Plan '), h('b', {}, fmtBase(p.plan)), homeShort(p.plan) ? h('span', { class: 'muted' }, ' (' + nb(homeShort(p.plan)) + ')') : null, L(' / 실제 ', ' / Actual '), h('b', {}, fmtBase(p.actual)), homeShort(p.actual) ? h('span', { class: 'muted' }, ' (' + nb(homeShort(p.actual)) + ')') : null, ' ', diffChip(p.actual, p.plan)) : null,
     todayBox(), weekBars()));
 
   // 빠른 입력
@@ -2474,9 +2480,10 @@ function todayBox() {
   const over = bud && spent > bud, pct = bud ? Math.min(100, spent / bud * 100) : 0;
   return h('div', { class: 'today-box' + (over ? ' over' : '') },
     h('div', { class: 'tb-top' }, h('span', { class: 'tb-l' }, L('오늘 쓴 돈', 'Spent today')),
-      h('span', { class: 'tb-v' }, h('b', {}, fmtExact(spent)), bud ? ' / ' + fmtBase(bud) : '')),
+      h('span', { class: 'tb-v' }, h('b', {}, fmtExact(spent)), bud ? ' / ' + fmtBase(bud) : '',
+        homeOf(spent) ? h('small', { class: 'tb-h' }, nb(homeOf(spent)) + (bud ? ' / ' + nb(homeOf(bud)) : '')) : null)),
     bud ? h('div', { class: 'progress' }, h('i', { style: 'width:' + pct + '%' })) : null,
-    bud ? h('div', { class: 'tb-s' }, over ? L(fmtExact(spent - bud) + ' 넘었어요', fmtExact(spent - bud) + ' over') : L('오늘 남은 돈 ' + fmtExact(bud - spent), fmtExact(bud - spent) + ' left today')) : null);
+    bud ? h('div', { class: 'tb-s' }, over ? L(fmtExact(spent - bud) + (homeOf(spent - bud) ? ' (' + nb(homeOf(spent - bud)) + ')' : '') + ' 넘었어요', fmtExact(spent - bud) + ' over') : L('오늘 남은 돈 ' + fmtExact(bud - spent) + (homeOf(bud - spent) ? ' (' + nb(homeOf(bud - spent)) + ')' : ''), fmtExact(bud - spent) + ' left today')) : null);
 }
 // 최근 7일 하루별 지출 막대 (선 = 그날 하루 예산)
 function weekBars() {
@@ -2488,6 +2495,7 @@ function weekBars() {
     days.map((x, i) => h('div', { class: 'wk' + (i === 6 ? ' t' : '') + (x.bud && x.spent > x.bud ? ' over' : '') },
       h('div', { class: 'wk-bar' }, h('i', { style: 'height:' + (x.spent / max * 100) + '%' }), x.bud ? h('b', { style: 'bottom:' + (x.bud / max * 100) + '%' }) : null),
       h('div', { class: 'wk-v' }, x.spent ? fmtBase(x.spent) : '–'),
+      x.spent && homeShort(x.spent) ? h('div', { class: 'wk-h' }, nb(homeShort(x.spent))) : null,
       h('div', { class: 'wk-d' }, i === 6 ? L('오늘', 'Today') : WDL(x.d)))));
 }
 
@@ -2815,7 +2823,7 @@ function ledgerList(v) {
   const drawCats = () => {
     catRow.innerHTML = '';
     Object.entries(byCat).sort((a, b) => b[1] - a[1]).forEach(([k, x]) => catRow.append(h('button', { type: 'button', class: 'chip' + (ledgerF.cat === k ? ' on' : ''), 'aria-pressed': ledgerF.cat === k ? 'true' : 'false',
-      onclick: () => { ledgerF.cat = ledgerF.cat === k ? '' : k; drawCats(); draw(); } }, (CAT_ICON[k] || '') + ' ' + catName(k) + ' ' + fmtBase(x))));
+      onclick: () => { ledgerF.cat = ledgerF.cat === k ? '' : k; drawCats(); draw(); } }, (CAT_ICON[k] || '') + ' ' + catName(k) + ' ' + fmtBase(x) + (homeShort(x) ? ' · ' + nb(homeShort(x)) : ''))));
   };
   const count = h('span', { class: 'muted small' });
   v.append(catRow, h('div', { class: 'page-title' }, h('h2', {}, L('기록', 'Entries')), count));
@@ -2839,7 +2847,7 @@ function ledgerList(v) {
     const list = filteredLedger(), on = ledgerFilterOn();
     count.textContent = on ? L(list.length + ' / ' + trip.ledger.length + '건', list.length + ' of ' + trip.ledger.length) : L(trip.ledger.length + '건', String(trip.ledger.length));
     sum.innerHTML = '';
-    if (on) sum.append(h('span', {}, L('찾은 기록 ', 'Found ') , h('b', {}, L(list.length + '건', String(list.length))), ' · ', h('b', {}, fmtExact(list.reduce((a, l) => a + num(l.amount), 0)))),
+    if (on) sum.append(h('span', {}, L('찾은 기록 ', 'Found ') , h('b', {}, L(list.length + '건', String(list.length))), ' · ', h('b', {}, fmtExact(list.reduce((a, l) => a + num(l.amount), 0))), homeSum(list) ? ' (' + nb(homeSum(list)) + ')' : ''),
       h('button', { type: 'button', class: 'link', onclick: () => { ledgerF.q = ''; ledgerF.from = ''; ledgerF.to = ''; ledgerF.cat = ''; q.value = ''; from.value = ''; to.value = ''; drawCats(); drawPers(); draw(); } }, L('조건 지우기', 'Clear')));
     csvBtn.textContent = on ? L('찾은 ' + list.length + '건 CSV로', 'Export ' + list.length + ' as CSV') : L('전체 CSV로 내보내기', 'Export all as CSV');
     box.innerHTML = '';
@@ -2849,7 +2857,7 @@ function ledgerList(v) {
       .forEach(({ l }) => (days[l.date || noDate] = days[l.date || noDate] || []).push(l));
     Object.entries(days).forEach(([d, ls]) => {
       const dt = addDays(d, 0);
-      box.append(h('div', { class: 'day-head' }, h('span', {}, dt ? (lang === 'en' ? dt.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric', year: 'numeric' }) : ymd(dt) + ' ' + WDL(dt) + '요일') : d), h('span', {}, fmtBase(ls.reduce((a, l) => a + num(l.amount), 0)))),
+      box.append(h('div', { class: 'day-head' }, h('span', {}, dt ? (lang === 'en' ? dt.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric', year: 'numeric' }) : ymd(dt) + ' ' + WDL(dt) + '요일') : d), h('span', {}, fmtBase(ls.reduce((a, l) => a + num(l.amount), 0)), homeSum(ls) ? h('small', { class: 'dh-home' }, ' · ' + nb(homeSum(ls))) : null)),
         h('div', { class: 'rows ledger-rows' }, ls.map(entryRow)));
     });
   }
