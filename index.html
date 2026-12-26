@@ -648,6 +648,10 @@ body.dragging{cursor:grabbing;user-select:none;-webkit-user-select:none}
 .bn-ch{font-weight:700;font-size:.9rem;margin:2px 0}
 .bk-status{border-radius:12px;padding:10px 12px;margin-bottom:12px;display:flex;flex-direction:column;gap:2px;font-size:.9rem}
 .bk-status span{color:var(--muted)}
+.sync-pick{display:flex;flex-direction:column;gap:10px}
+.sync-bk{background:var(--rose-tint);border-radius:12px;padding:12px}.sync-bk p{margin:0 0 10px}
+.sync-pick .btn:disabled{opacity:.45}
+.sync-old{white-space:pre-wrap;overflow-wrap:anywhere}
 .bk-status.ok{background:#e3f4e6}.bk-status.ok b{color:#1e6b2f}
 .bk-status.old,.bk-status.none{background:var(--rose-tint)}.bk-status.old b,.bk-status.none b{color:var(--rose-text)}
 [data-mode="dark"] .bk-status.ok{background:#173322}[data-mode="dark"] .bk-status.ok b{color:#8fe0a5}
@@ -882,9 +886,11 @@ function loadStore() {
   } catch (e) {}
   return { current: t.id, trips: { [t.id]: t } };
 }
+function persist() { try { localStorage.setItem(STORE_KEY, JSON.stringify(store)); } catch (e) {} }
 function save() {
   store.savedAt = new Date().toISOString();
-  try { localStorage.setItem(STORE_KEY, JSON.stringify(store)); } catch (e) {}
+  syncTouch();
+  persist();
   const s = document.getElementById('saved-at');
   if (s) s.textContent = savedText();
 }
@@ -1480,6 +1486,7 @@ function backupState() {
   return { last, days, ch, changed, need: changed && !snoozed && (days >= 5 || many || (!last && days >= 1)) };
 }
 function backupBanner() {
+  if (store.sync && Date.now() - new Date(store.sync.last) < 5 * 864e5) return null;   // 연동 중이면 온라인에 사본이 있음
   const b = backupState();
   if (!b.need) return null;
   return h('div', { class: 'banner' }, h('span', { class: 'bn-ic', 'aria-hidden': 'true' }, '💾'),
@@ -1730,6 +1737,7 @@ function renderTop() {
 }
 function renderView() {
   const v = $('#view'); v.innerHTML = '';
+  const sb = syncBanner(); if (sb) v.append(sb);
   const b = backupBanner(); if (b) v.append(b);
   const ih = view === 'plan' ? importHint() : null; if (ih) v.append(ih);
   ({ plan: viewPlan, budget: viewBudget, ledger: viewLedger, prep: viewPrep, info: viewInfo, settings: viewSettings })[view](v);
@@ -2448,12 +2456,13 @@ function viewSettings(v) {
     F(L('야간버스 최대 (시간)', 'Max night bus (hours)'), bound(m, 'maxNightBus', { type: 'number' })),
     F(L('저비용: 하루 이 금액 미만', 'Low cost: under this per day'), bound(m, 'tierLow', { type: 'number' })),
     F(L('고비용: 하루 이 금액 이상', 'High cost: this per day or more'), bound(m, 'tierHigh', { type: 'number' })))));
+  v.append(syncCard());
   v.append(installCard());
   const dev = h('input', { type: 'text', value: deviceName() });
   dev.addEventListener('change', () => { try { localStorage.setItem(DEVICE_KEY, dev.value.trim() || guessDevice()); } catch (e) {} renderNav(); });
   const lastB = lsGet(BACKUP_KEY);
   v.append(h('div', { class: 'card' }, h('h3', {}, L('데이터 · 백업', 'Data · backup')),
-    h('p', { class: 'hint' }, L('여행 데이터와 사진은 이 기기의 브라우저에만 저장됩니다. 다른 기기로 옮기거나 백업하려면 백업 파일을 만들고, 다른 기기에서 가져오기를 누르세요.', 'Trips and photos are stored only in this browser. To move or back up, make a backup file and import it on the other device.')),
+    h('p', { class: 'hint' }, store.sync ? L('여행 내용은 기기 연동으로 GitHub에도 저장돼요. 사진은 이 기기에만 있으니, 사진까지 지키려면 백업 파일을 만드세요.', 'Your trips are also on GitHub through device sync. Photos are only here, so make a backup file to keep them.') : L('여행 데이터와 사진은 이 기기의 브라우저에만 저장됩니다. 다른 기기로 옮기거나 백업하려면 백업 파일을 만들고, 다른 기기에서 가져오기를 누르세요.', 'Trips and photos are stored only in this browser. To move or back up, make a backup file and import it on the other device.')),
     backupStatus(),
     h('div', { class: 'info-line' }, h('span', { class: 'k' }, L('마지막 저장', 'Last saved')), h('span', {}, savedText())),
     h('div', { class: 'info-line', style: 'margin-bottom:10px' }, h('span', { class: 'k' }, L('마지막 백업', 'Last backup')), h('span', {}, lastB ? new Date(lastB).toLocaleString(LOC(), { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : h('span', { class: 'warn-text' }, L('아직 없음', 'None yet')))),
@@ -3378,6 +3387,387 @@ async function importFiles(input) {
 }
 document.getElementById('import-file').addEventListener('change', e => importFiles(e.target));
 
+/* ============ 기기 연동 (내 GitHub 비공개 저장소) ============
+   - 저장소의 trips.json 하나에 모든 여행을 둠. 연결 키는 이 기기의 SYNC_KEY에만 있고 백업·공유 링크에는 들어가지 않음
+   - store.sync = 마지막으로 맞춘 내용(base). base · 이 기기 · 온라인 셋을 비교해서 항목(id)마다 합침 → 지운 것도 반영됨
+   - 같은 칸을 양쪽에서 고쳤으면 나중에 고친 쪽을 쓰고, 밀린 값은 lost에 남김
+   - 사진과 대표 사진(cover)은 연동하지 않음 */
+const SYNC_KEY = 'tripPlanner_sync', SYNC_API = 'https://api.github.com', SYNC_FILE = 'trips.json';
+const syncRun = { on: false, busy: false, again: false, timer: null, err: null, wait: 0, seen: {}, pending: false };
+function syncCfg() { try { const c = JSON.parse(lsGet(SYNC_KEY) || 'null'); return c && c.repo && c.token ? c : null; } catch (e) { return null; } }
+
+/* --- 비교 · 합치기 (화면과 상관없는 순수 함수) --- */
+const isObj = x => !!x && typeof x === 'object' && !Array.isArray(x);
+const canon = x => JSON.stringify(x, (k, v) => isObj(v) ? Object.fromEntries(Object.keys(v).sort().map(q => [q, v[q]])) : v);
+const sameData = (a, b) => a === b || canon(a) === canon(b);
+const idList = a => Array.isArray(a) && a.every(x => isObj(x) && x.id) && new Set(a.map(x => x.id)).size === a.length;
+const clone = x => x === undefined ? undefined : JSON.parse(JSON.stringify(x));
+const MONEY_KEYS = ['baseCur', 'homeCur', 'fx', 'fxUpdated', 'rates', 'ratesUpdated'];
+// ctx: { newer: 이 기기가 나중에 고쳤는지, lost: [] }
+function merge3(b, l, r, ctx, path) {
+  if (sameData(l, r)) return l;
+  if (sameData(l, b)) return r;
+  if (sameData(r, b)) return l;
+  if (l === undefined) return r;      // 한쪽은 지우고 한쪽은 고침 → 고친 쪽을 살림
+  if (r === undefined) return l;
+  const whole = path[0] === 'ledger' && path.length === 2;   // 지출 한 건은 금액·통화·환율이 한 묶음
+  if (!whole && isObj(l) && isObj(r)) {
+    const B = isObj(b) ? b : {}, out = {};
+    let skip = [];
+    // 통화를 바꾼 기기가 있으면 환율까지 한 묶음으로 고름 (USD에 원화 환율이 붙지 않게)
+    if (path.length === 1 && path[0] === 'meta' && (l.baseCur !== r.baseCur || l.homeCur !== r.homeCur)) {
+      const pick = o => Object.fromEntries(MONEY_KEYS.filter(k => o[k] !== undefined).map(k => [k, o[k]]));
+      const cur = o => o.baseCur + '/' + o.homeCur;
+      const src = cur(l) === cur(B) ? r : cur(r) === cur(B) ? l : ctx.newer ? l : r;
+      Object.assign(out, pick(src)); skip = MONEY_KEYS;
+    }
+    new Set([...Object.keys(l), ...Object.keys(r)]).forEach(k => {
+      if (skip.includes(k)) return;
+      const x = merge3(B[k], l[k], r[k], ctx, [...path, k]);
+      if (x !== undefined) out[k] = x;
+    });
+    return out;
+  }
+  if (idList(l) && idList(r)) return mergeList(idList(b) ? b : [], l, r, ctx, path);
+  const quiet = path[0] === 'meta' && (MONEY_KEYS.includes(path[1]) || path[1] === 'skin');
+  if (!quiet) ctx.lost.push({ path: path.join('.'), value: clone(ctx.newer ? r : l) });
+  return ctx.newer ? l : r;
+}
+function mergeList(b, l, r, ctx, path) {
+  const by = a => new Map(a.map(x => [x.id, x]));
+  const B = by(b), Lm = by(l), R = by(r), items = new Map();
+  new Set([...Lm.keys(), ...R.keys()]).forEach(id => {
+    const x = merge3(B.get(id), Lm.get(id), R.get(id), ctx, [...path, id]);
+    if (x !== undefined) items.set(id, x);
+  });
+  const moved = (a, A) => !sameData(a.filter(x => B.has(x.id)).map(x => x.id), b.filter(x => A.has(x.id)).map(x => x.id));
+  const lMain = moved(l, Lm) && (!moved(r, R) || ctx.newer);
+  const [main, other] = lMain ? [l, r] : [r, l];
+  const order = main.map(x => x.id).filter(id => items.has(id));
+  other.forEach((x, i) => {      // 한쪽에만 있는 항목은 원래 앞에 있던 항목 뒤에 끼움
+    if (!items.has(x.id) || order.includes(x.id)) return;
+    let p = i - 1; while (p >= 0 && !order.includes(other[p].id)) p--;
+    order.splice(p < 0 ? 0 : order.indexOf(other[p].id) + 1, 0, x.id);
+  });
+  return order.map(id => items.get(id));
+}
+// 여행 전체 합치기. le / re = 여행마다 마지막으로 고친 시각
+function mergeTrips(base, local, remote, le, re) {
+  const trips = {}, lost = [], edited = {};
+  new Set([...Object.keys(remote), ...Object.keys(local)]).forEach(id => {
+    const ctx = { newer: (le[id] || '') >= (re[id] || ''), lost: [] };
+    const t = merge3(base[id], local[id], remote[id], ctx, []);
+    if (t === undefined) return;
+    trips[id] = t; edited[id] = ctx.newer ? le[id] || '' : re[id] || '';
+    ctx.lost.forEach(x => lost.push(Object.assign({ trip: id }, x)));
+  });
+  return { trips, lost, edited };
+}
+// 온라인 내용을 화면이 쓰던 객체에 그대로 부어 넣기 (객체를 갈아 끼우지 않아서 열려 있던 참조가 끊기지 않음)
+function pour(dst, src) {
+  Object.keys(dst).forEach(k => { if (!(k in src)) delete dst[k]; });
+  Object.keys(src).forEach(k => { dst[k] = poured(dst[k], src[k]); });
+}
+function poured(d, s) {
+  if (isObj(d) && isObj(s)) { pour(d, s); return d; }
+  if (idList(d) && idList(s)) { const m = new Map(d.map(x => [x.id, x])); d.splice(0, d.length, ...s.map(x => poured(m.get(x.id), x))); return d; }
+  return clone(s);
+}
+
+/* --- 이 기기 내용 --- */
+function syncLocal() {
+  const out = clone(store.trips);
+  Object.values(out).forEach(t => t.cities.forEach(c => { delete c.cover; }));
+  return out;
+}
+function syncApply(trips) {
+  const covers = {};
+  Object.values(store.trips).forEach(t => t.cities.forEach(c => { if (c.cover) covers[t.id + '/' + c.id] = c.cover; }));
+  Object.keys(store.trips).forEach(id => { if (!trips[id]) delete store.trips[id]; });
+  Object.keys(trips).forEach(id => { store.trips[id] = poured(store.trips[id], trips[id]); });
+  Object.values(store.trips).forEach(t => t.cities.forEach(c => { const x = covers[t.id + '/' + c.id]; if (x) c.cover = x; }));
+  if (!store.trips[store.current]) { store.current = Object.keys(store.trips)[0]; heroPick = null; }
+  trip = store.trips[store.current];
+}
+function syncSeen() { syncRun.seen = Object.fromEntries(Object.entries(syncLocal()).map(([id, t]) => [id, canon(t)])); }
+// save()가 부를 때마다: 실제로 바뀐 여행에만 고친 시각을 적음
+function syncTouch() {
+  if (!syncRun.on || !store.sync) return;
+  const now = syncLocal(); let changed = false;
+  Object.keys(now).forEach(id => { const c = canon(now[id]); if (syncRun.seen[id] !== c) { syncRun.seen[id] = c; store.sync.edited[id] = store.savedAt; changed = true; } });
+  Object.keys(syncRun.seen).forEach(id => { if (!now[id]) { delete syncRun.seen[id]; changed = true; } });
+  if (changed) syncSoon(4000);
+}
+
+/* --- GitHub 읽고 쓰기 --- */
+class SyncError extends Error { constructor(code, msg) { super(msg || code); this.code = code; } }
+async function ghFetch(cfg, path, opt = {}) {
+  let r;
+  const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 30000);
+  try {
+    r = await fetch(SYNC_API + '/repos/' + cfg.repo + path, { method: opt.method || 'GET', body: opt.body, cache: 'no-store', signal: stop.signal,
+      headers: Object.assign({ Accept: 'application/vnd.github+json', Authorization: 'Bearer ' + cfg.token }, opt.body ? { 'Content-Type': 'application/json' } : {}) });
+    const data = await r.json().catch(() => null);
+    if (r.ok) return { status: r.status, data };
+    if (r.status === 401) throw new SyncError('auth');
+    if (r.status === 429 || (r.status === 403 && (r.headers.get('x-ratelimit-remaining') === '0' || r.headers.get('retry-after') || /rate limit/i.test((data && data.message) || '')))) throw new SyncError('busy');
+    if (r.status === 403) throw new SyncError('denied');
+    if (r.status >= 500) throw new SyncError('net');
+    return { status: r.status, data };
+  } catch (e) { throw e instanceof SyncError ? e : new SyncError('net'); }
+  finally { clearTimeout(timer); }
+}
+function b64enc(s) { const u = new TextEncoder().encode(s); let out = ''; for (let i = 0; i < u.length; i += 8192) out += String.fromCharCode(...u.subarray(i, i + 8192)); return btoa(out); }
+function b64dec(s) { return new TextDecoder().decode(Uint8Array.from(atob(s.replace(/\s/g, '')), c => c.charCodeAt(0))); }
+async function syncGet(cfg) {
+  const r = await ghFetch(cfg, '/contents/' + SYNC_FILE);
+  if (r.status === 404) return null;
+  if (r.status !== 200 || !r.data || !r.data.sha) throw new SyncError('bad');
+  let text = r.data.content;
+  if (r.data.encoding !== 'base64' || (!text && r.data.size)) {      // 1MB가 넘으면 내용이 따로 옴
+    const b = await ghFetch(cfg, '/git/blobs/' + r.data.sha);
+    if (b.status !== 200) throw new SyncError('bad');
+    text = b.data.content;
+  }
+  let doc; try { doc = JSON.parse(b64dec(text)); } catch (e) { throw new SyncError('bad'); }
+  if (doc && doc.v > 1) throw new SyncError('old');
+  // 비었거나 이상한 파일이면 이 기기 내용을 건드리지 않음
+  if (!doc || doc.app !== 'trip-planner' || !isObj(doc.trips) || !Object.keys(doc.trips).length
+    || !Object.entries(doc.trips).every(([id, t]) => t && t.id === id && isObj(t.meta) && ['cities', 'routes', 'costs', 'bookings', 'checklists', 'countries', 'ledger'].every(k => Array.isArray(t[k])))) throw new SyncError('bad');
+  return { sha: r.data.sha, doc: { trips: doc.trips, edited: isObj(doc.edited) ? doc.edited : {}, lost: Array.isArray(doc.lost) ? doc.lost : [] } };
+}
+// 돌려주는 값: 새 sha, 또는 null(그 사이 다른 기기가 먼저 올림)
+async function syncPut(cfg, doc, sha) {
+  const body = { message: 'sync: ' + deviceName(), content: b64enc(JSON.stringify(Object.assign({ app: 'trip-planner', v: 1, at: new Date().toISOString(), device: deviceName() }, doc), null, 1)) };
+  if (sha) body.sha = sha;
+  const r = await ghFetch(cfg, '/contents/' + SYNC_FILE, { method: 'PUT', body: JSON.stringify(body) });
+  if (r.status === 200 || r.status === 201) return r.data.content.sha;
+  if (r.status === 409 || r.status === 422) return null;
+  throw new SyncError(r.status === 404 ? 'denied' : 'bad');
+}
+
+/* --- 맞추기 --- */
+// 편집 창, 입력 중, 되돌리기 표시 중, 끌어서 옮기는 중에는 화면을 바꾸지 않음
+function syncBlocked() {
+  const a = document.activeElement;
+  return sheet.open || !!pickerEl || document.body.classList.contains('dragging') || $('#toast').classList.contains('act')
+    || !!(a && $('#view').contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.type !== 'checkbox');
+}
+function syncSoon(ms) { if (!syncRun.on || !syncCfg()) return; clearTimeout(syncRun.timer); syncRun.timer = setTimeout(syncNow, ms); }
+const syncDirty = () => !!store.sync && !sameData(syncLocal(), store.sync.base);
+async function syncNow(manual) {
+  const cfg = syncCfg();
+  if (!syncRun.on || !cfg || !store.sync) return;
+  if (syncRun.busy) { syncRun.again = true; return; }
+  if (manual !== true && (Date.now() < syncRun.wait || navigator.onLine === false)) return;
+  syncRun.busy = true; syncRun.again = false; clearTimeout(syncRun.timer); syncDraw();
+  const alive = () => { const c = syncCfg(); return !!c && !!store.sync && c.repo === cfg.repo && c.token === cfg.token; };
+  let later = 0;
+  try {
+    for (let i = 0; i < 5; i++) {
+      const got = await syncGet(cfg);
+      if (!alive()) return;
+      const S = store.sync, local = syncLocal();
+      const remote = got ? got.doc : { trips: {}, edited: {}, lost: [] };
+      const changedThere = !got || got.sha !== S.sha;
+      const m = got && !changedThere ? { trips: local, lost: [], edited: S.edited }
+        : mergeTrips(got ? S.base : {}, local, remote.trips, S.edited, remote.edited);   // 온라인 파일이 없어졌으면 지우지 않고 다시 올림
+      if (!Object.keys(m.trips).length) m.trips = remote.trips;                          // 여행이 하나도 안 남는 일은 막음
+      if (changedThere && !sameData(m.trips, local)) {
+        if (syncBlocked()) { syncRun.pending = true; later = 3000; break; }
+        syncApply(m.trips); syncSeen(); render();
+        toast(L('다른 기기에서 고친 내용을 받았어요', 'Got changes from another device'));
+      }
+      syncRun.pending = false;
+      if (changedThere) {      // 여기까지 합친 것을 적어 둠. 올리다 끊겨도 밀린 값(queue)은 다음에 올라감
+        S.base = clone(remote.trips); S.sha = got ? got.sha : ''; S.edited = m.edited;
+        S.queue = [...(S.queue || []), ...m.lost.map(x => Object.assign({ at: new Date().toISOString() }, x))];
+        persist();
+      }
+      const lost = S.queue || [];
+      if (got && sameData(m.trips, remote.trips) && !lost.length) {
+        S.base = clone(remote.trips); S.sha = got.sha; S.lost = remote.lost;
+      } else {
+        const doc = { trips: m.trips, edited: m.edited, lost: [...remote.lost, ...lost].slice(-30) };
+        const sent = clone(m.trips), sha = await syncPut(cfg, doc, got && got.sha);
+        if (!alive()) return;
+        if (!sha) { if (i === 4) throw new SyncError('net'); continue; }      // 다른 기기가 먼저 올렸으면 다시 받아서 합침
+        S.base = sent; S.sha = sha; S.lost = doc.lost; S.queue = [];
+      }
+      S.last = new Date().toISOString(); syncRun.err = null; syncRun.wait = 0;
+      persist();
+      if (syncDirty()) later = 4000;       // 올리는 동안 또 고쳤으면 한 번 더
+      break;
+    }
+  } catch (e) {
+    const code = e instanceof SyncError ? e.code : 'bad';
+    if (!(e instanceof SyncError)) console.error('sync', e);
+    const had = syncRun.err; syncRun.err = code;
+    if (code === 'busy') syncRun.wait = Date.now() + 5 * 60000;
+    if (code === 'auth') syncRun.wait = Date.now() + 60 * 60000;     // 틀린 키로 계속 두드리지 않음
+    if (had !== code && syncStuck() && !syncBlocked()) render();
+  } finally {
+    syncRun.busy = false; syncDraw();
+    if (later) syncSoon(later); else if (syncRun.again) syncSoon(1000);
+  }
+}
+const syncStuck = () => ['auth', 'denied', 'bad', 'old'].includes(syncRun.err);
+const syncErrText = code => ({
+  auth: L('연결 키가 맞지 않거나 기간이 끝났어요. 새 키를 넣어 주세요.', 'The key is wrong or has expired. Enter a new one.'),
+  denied: L('이 키로는 저장소에 쓸 수 없어요. 키 권한에서 Contents를 "Read and write"로 바꿔 주세요.', 'This key can\'t write to the repository. Set Contents to "Read and write".'),
+  none: L('저장소를 찾지 못했어요. 저장소 이름과, 키를 만들 때 이 저장소를 골랐는지 확인해 주세요.', 'Repository not found. Check its name, and that the key includes it.'),
+  open: L('이 저장소는 공개 상태예요. 가계부가 공개되지 않게 비공개 저장소만 연결할 수 있어요.', 'This repository is public. Only private repositories can be connected.'),
+  bad: L('온라인 파일을 읽거나 쓰지 못했어요. 이 기기 내용은 그대로 있어요.', 'Couldn\'t read or write the online file. This device\'s data is untouched.'),
+  old: L('앱이 예전 버전이에요. 새로 고침해 주세요.', 'This app is out of date. Please reload.'),
+  busy: L('GitHub가 잠시 쉬라고 해요. 몇 분 뒤 다시 맞출게요.', 'GitHub asked us to slow down. Retrying in a few minutes.'),
+  net: L('인터넷 연결을 기다리는 중이에요. 고친 내용은 이 기기에 저장돼 있어요.', 'Waiting for internet. Your changes are saved on this device.')
+}[code] || code);
+function syncStart() {
+  syncRun.on = true;
+  if (store.sync && !syncCfg()) { delete store.sync; persist(); }
+  if (store.sync) { syncSeen(); syncSoon(300); }
+}
+document.addEventListener('visibilitychange', () => { if (!syncRun.on || !store.sync) return; if (document.visibilityState === 'visible') syncSoon(200); else if (syncDirty()) syncNow(); });
+window.addEventListener('storage', e => { if (syncRun.on && e.key === SYNC_KEY) location.reload(); });   // 다른 탭에서 연결하거나 끊음
+window.addEventListener('online', () => { if (syncRun.on) syncSoon(500); });
+setInterval(() => { if (syncRun.on && document.visibilityState === 'visible') syncNow(); }, 60000);
+
+/* --- 처음 연결 --- */
+const untouchedSample = t => { const s = (readSig() || {})[t.id]; return !!t.meta.sample && !!s && s.h === tripSig(t); };
+async function syncConnect(repo, token, say) {
+  const cfg = { repo, token };
+  const info = await ghFetch(cfg, '');
+  if (info.status !== 200) throw new SyncError('none');
+  if (info.data.private !== true) throw new SyncError('open');
+  const got = await syncGet(cfg);
+  if (!got) {
+    if (Object.values(store.trips).every(untouchedSample) && !confirm(L('이 기기에는 예시 여행만 있어요. 진짜 일정이 있는 기기부터 연결하는 게 좋아요.\n\n그래도 이 기기부터 연결할까요?', 'This device only has the sample trip. It\'s better to start with the device that has your real plan.\n\nConnect this one first anyway?'))) return;
+    const trips = syncLocal(), edited = {};
+    Object.keys(trips).forEach(id => { edited[id] = store.savedAt || ''; });
+    const sha = await syncPut(cfg, { trips, edited, lost: [] }, null);
+    if (!sha) throw new SyncError('net');
+    syncFinish(cfg, { sha, base: trips, edited, lost: [] });
+    return;
+  }
+  syncChoose(cfg, got);
+}
+function syncFinish(cfg, S) {
+  lsSet(SYNC_KEY, JSON.stringify(cfg));
+  store.sync = Object.assign({ last: new Date().toISOString() }, S);
+  syncRun.err = null; syncRun.wait = 0;
+  persist(); syncSeen(); closeSheet(); render();
+  toast(L('연동을 시작했어요', 'Sync is on'));
+  syncSoon(300);
+}
+// 온라인에 이미 내용이 있을 때: 어느 쪽을 기준으로 할지 고름. 고르기 전에 백업
+function syncChoose(cfg, got) {
+  const mine = Object.values(store.trips).filter(t => !untouchedSample(t)), theirs = Object.values(got.doc.trips);
+  const names = a => a.map(t => t.meta.title || L('(제목 없음)', '(untitled)')).join(', ');
+  const go = useOnline => {
+    const local = syncLocal(), remote = got.doc.trips, trips = {}, edited = {}, now = new Date().toISOString();
+    Object.keys(remote).forEach(id => { trips[id] = remote[id]; edited[id] = got.doc.edited[id] || ''; });
+    mine.forEach(t => { if (!trips[t.id] || !useOnline) { trips[t.id] = local[t.id]; edited[t.id] = now; } });   // 이 기기에만 있는 여행은 어느 쪽을 골라도 남김
+    syncApply(clone(trips));
+    if (!remote[store.current] && useOnline) { store.current = Object.keys(remote)[0]; trip = store.trips[store.current]; }
+    heroPick = null;
+    syncFinish(cfg, { sha: got.sha, base: clone(remote), edited, lost: got.doc.lost });
+  };
+  const draw = () => {
+    const need = mine.length && (!lsGet(BACKUP_KEY) || backupState().changed);
+    const pick = (label, fn, cls) => { const b = btn(label, fn, 'block ' + cls); b.disabled = !!need; return b; };
+    openSheet(L('어느 내용을 기준으로 할까요?', 'Which version should we keep?'), h('div', { class: 'sync-pick' },
+      h('div', { class: 'info-line' }, h('span', { class: 'k' }, L('온라인', 'Online')), h('span', {}, names(theirs))),
+      h('div', { class: 'info-line' }, h('span', { class: 'k' }, L('이 기기', 'This device')), h('span', {}, mine.length ? names(mine) : L('예시 여행만 있음', 'Only the sample trip'))),
+      h('p', { class: 'hint' }, L('양쪽에 다 있는 여행만 고른 쪽 내용으로 맞춰요. 한쪽에만 있는 여행은 그대로 남아요.', 'Only trips on both sides are replaced. Trips on one side are kept.')),
+      need ? h('div', { class: 'sync-bk' }, h('p', {}, L('먼저 이 기기의 백업 파일을 저장해 주세요.', 'First, save a backup of this device.')), btn(L('백업 파일 저장', 'Save backup'), async () => { await exportAll(); draw(); }, 'primary block')) : null,
+      pick(L('온라인 내용으로 맞추기', 'Use the online version'), () => go(true), need ? '' : 'primary'),
+      mine.length ? pick(L('이 기기 내용으로 맞추기', 'Use this device'), () => go(false), '') : null));
+  };
+  draw();
+}
+function syncOff() {
+  if (!confirm(L('이 기기의 연동을 끊을까요?\n여행은 이 기기와 GitHub에 그대로 남고, 이 기기에 저장된 연결 키만 지워요.', 'Turn off sync on this device?\nYour trips stay here and on GitHub. Only the key saved on this device is removed.'))) return;
+  try { localStorage.removeItem(SYNC_KEY); } catch (e) {}
+  delete store.sync; syncRun.err = null; syncRun.pending = false; clearTimeout(syncRun.timer);
+  persist(); render();
+}
+
+/* --- 설정 화면 --- */
+const syncTime = s => s ? new Date(s).toLocaleString(LOC(), { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '-';
+function syncDraw() { const o = $('#sync-state'); if (o) o.replaceWith(syncState()); }
+function syncState() {
+  const e = syncRun.err, wait = e === 'net' || e === 'busy';
+  return h('div', { id: 'sync-state', class: 'bk-status ' + (e && !wait ? 'none' : 'ok') },
+    h('b', {}, syncRun.busy ? L('맞추는 중…', 'Syncing…') : e && !wait ? L('연동이 멈췄어요', 'Sync has stopped') : wait || syncRun.pending || syncDirty() ? L('곧 맞출게요', 'Will sync soon') : L('✓ 모든 내용이 맞춰졌어요', '✓ Everything is synced')),
+    h('span', {}, e ? syncErrText(e) : L('마지막 연동 ', 'Last sync ') + syncTime(store.sync.last)));
+}
+function syncBanner() {
+  if (!store.sync || !syncStuck() || view === 'settings') return null;
+  return h('div', { class: 'banner' }, h('span', { class: 'bn-ic', 'aria-hidden': 'true' }, '🔄'),
+    h('div', { class: 'grow' }, h('b', {}, L('기기 연동이 멈췄어요', 'Sync has stopped')), h('div', { class: 'small muted' }, syncErrText(syncRun.err))),
+    h('div', { class: 'banner-btns' }, btn(L('설정 열기', 'Open settings'), () => go('settings'), 'sm primary')));
+}
+const LOST_KO = { cities: '도시', routes: '이동', costs: '비용', bookings: '예약', checklists: '준비물', countries: '나라 정보', ledger: '가계부', notes: '메모', meta: '여행 정보' };
+const LOST_EN = { cities: 'City', routes: 'Transport', costs: 'Cost', bookings: 'Booking', checklists: 'Checklist', countries: 'Country info', ledger: 'Spending', notes: 'Notes', meta: 'Trip info' };
+function syncLost() {
+  const list = [...(store.sync.lost || [])].reverse();
+  if (!list.length) return null;
+  const show = x => isObj(x) ? [x.date, x.city, x.desc, x.amount].filter(Boolean).join(' · ') : String(x ?? '') || L('(빈 칸)', '(empty)');
+  return h('details', { class: 'bk-where' }, h('summary', {}, L('두 기기에서 같은 칸을 고친 기록 ' + list.length + '건', list.length + ' overlapping edits')),
+    h('p', { class: 'small muted', style: 'margin:6px 0' }, L('나중에 고친 값을 쓰고, 밀려난 값은 여기에 남겨요.', 'The later edit was kept. The other value is listed here.')),
+    h('ul', {}, list.map(x => { const k = String(x.path).split('.')[0], t = store.trips[x.trip];
+      return h('li', {}, h('b', {}, joinDot(syncTime(x.at), t ? t.meta.title : '', (lang === 'en' ? LOST_EN : LOST_KO)[k] || k) + ': '), h('span', { class: 'sync-old' }, show(x.value))); })));
+}
+function syncCard() {
+  const c = h('div', { class: 'card', id: 'sync-card' }, h('h3', {}, L('기기 연동', 'Device sync')));
+  const cfg = syncCfg();
+  if (cfg && store.sync) {
+    c.append(...[h('p', { class: 'hint' }, L('일정 · 예산 · 가계부 · 준비물 · 메모가 연결한 기기끼리 자동으로 맞춰져요. 사진은 빼고요.', 'Plans, budget, spending, checklists and notes sync across your devices. Photos don\'t.')),
+      syncState(),
+      h('div', { class: 'info-line', style: 'margin-bottom:10px' }, h('span', { class: 'k' }, L('저장소', 'Repository')), h('span', { style: 'overflow-wrap:anywhere;min-width:0' }, cfg.repo)),
+      h('div', { class: 'btn-grid', style: 'margin-bottom:10px' }, btn(L('지금 맞추기', 'Sync now'), () => syncNow(true), 'primary'), btn(L('연동 끊기', 'Turn off'), syncOff)),
+      syncRun.err === 'auth' || syncRun.err === 'denied' ? syncForm(cfg.repo, true) : null, syncLost()].filter(Boolean));
+    return c;
+  }
+  c.append(h('p', { class: 'hint' }, L('iPhone · iPad · 맥에서 고친 내용을 자동으로 맞춰요. 내 GitHub 비공개 저장소에 저장돼요. 기기마다 연결 키를 한 번만 넣으면 됩니다.', 'Keep iPhone, iPad and Mac in step through your own private GitHub repository. Enter the key once on each device.')),
+    syncForm(/\.github\.io$/.test(location.hostname) ? location.hostname.split('.')[0] + '/trip-data' : '', false),
+    h('details', { class: 'bk-where' }, h('summary', {}, L('연결 키는 어떻게 만드나요?', 'How do I make a key?')),
+      h('ol', { class: 'steps' },
+        h('li', {}, h('a', { href: 'https://github.com/settings/personal-access-tokens/new', target: '_blank', rel: 'noopener' }, L('GitHub 키 만들기 화면', 'GitHub key page')), L('을 열어요.', '')),
+        h('li', {}, L('Token name에 아무 이름이나 적고, Expiration은 여행이 끝난 뒤 날짜로 골라요.', 'Give it a name and set Expiration to after your trip.')),
+        h('li', {}, L('Repository access → "Only select repositories" → 데이터 저장소 하나만 골라요.', 'Repository access → "Only select repositories" → pick just the data repository.')),
+        h('li', {}, L('Permissions → Contents → "Read and write"로 바꿔요.', 'Permissions → Contents → "Read and write".')),
+        h('li', {}, L('Generate token을 누르고, 나온 키를 위 칸에 붙여 넣어요.', 'Generate it and paste the key above.'))),
+      h('p', { class: 'small muted', style: 'margin:6px 0 0' }, L('키는 비밀번호와 같아요. 내 기기에서만 넣고 다른 사람에게 보내지 마세요.', 'Treat the key like a password. Use it only on your own devices.'))));
+  return c;
+}
+function syncForm(repo0, again) {
+  const repo = h('input', { type: 'text', value: repo0, placeholder: 'name/trip-data', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false' });
+  const key = h('input', { type: 'password', placeholder: 'github_pat_…', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' });
+  const msg = h('p', { class: 'warn-text', style: 'margin:8px 0 0', role: 'alert' });
+  const go = btn(L('연결하기', 'Connect'), null, 'primary block');
+  const run = async () => {
+    const r = repo.value.trim().replace(/^https:\/\/github\.com\//, '').replace(/(\.git)?\/*$/, ''), k = key.value.trim();
+    msg.textContent = '';
+    if (!/^[\w.-]+\/[\w.-]+$/.test(r)) { msg.textContent = L('저장소를 "아이디/저장소이름"으로 적어 주세요.', 'Write the repository as "name/repository".'); return; }
+    if (!/^[\x21-\x7e]+$/.test(k)) { msg.textContent = L('연결 키를 붙여 넣어 주세요.', 'Paste the key.'); return; }
+    go.disabled = true; go.textContent = L('연결하는 중…', 'Connecting…');
+    try {
+      if (again && r === repo0 && store.sync) {      // 키만 바꾸기: 맞추던 기록은 그대로
+        const info = await ghFetch({ repo: r, token: k }, '');
+        if (info.status !== 200) throw new SyncError('none');
+        if (info.data.private !== true) throw new SyncError('open');
+        lsSet(SYNC_KEY, JSON.stringify({ repo: r, token: k })); syncRun.err = null; render(); syncNow(true);
+      } else await syncConnect(r, k);
+    } catch (e) { if (!(e instanceof SyncError)) console.error('sync', e); msg.textContent = e.code === 'net' ? L('연결하지 못했어요. 인터넷을 확인하고 다시 눌러 주세요.', 'Couldn\'t connect. Check your internet and try again.') : syncErrText(e.code || 'bad'); }
+    go.disabled = false; go.textContent = L('연결하기', 'Connect');
+  };
+  go.addEventListener('click', run);
+  key.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); run(); } });
+  return h('div', { style: 'margin-bottom:12px' }, h('div', { class: 'form' }, F(L('데이터 저장소', 'Data repository'), repo, null, true),
+    F(again ? L('새 연결 키', 'New key') : L('연결 키', 'Key'), key, L('이 기기의 브라우저에만 저장돼요', 'Stored only in this browser'), true)), msg, h('div', { style: 'margin-top:12px' }, go));
+}
+
 /* ============ 시작 ============ */
 setLang(lang);
 applyMode();
@@ -3391,6 +3781,7 @@ function boot() {
   if (firstRun) { save(); markBackup(Object.keys(store.trips)); }   // 처음 연 기기: 예시 여행을 기준으로 둬서, 고치기 전에는 백업 알림 없음
   if (!lsGet(FIRST_KEY)) lsSet(FIRST_KEY, new Date().toISOString());
   render();
+  syncStart();
   loadPhotos().then(() => { if (PHOTOS.size) render(); });
 }
 if (SHARE_RE.test(location.hash)) openShared(); else boot();   // #s=… 이면 받은 공유 일정만 보여 줌
